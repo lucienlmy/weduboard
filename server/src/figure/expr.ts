@@ -190,6 +190,24 @@ export function parseExpr(src: string, vars: readonly string[] = []): Expr {
   return e;
 }
 
+/** 分数次幂 p/q 的分子上限（x^(2/3)、x^1.4 = x^(7/5) 这类写法远在此以内） */
+const MAX_POWER_NUMERATOR = 99;
+
+function hasVar(e: Expr): boolean {
+  switch (e.k) {
+    case 'num':
+      return false;
+    case 'var':
+      return true;
+    case 'neg':
+      return hasVar(e.a);
+    case 'call':
+      return e.args.some(hasVar);
+    case 'bin':
+      return hasVar(e.a) || hasVar(e.b);
+  }
+}
+
 export function evalExpr(e: Expr, env: Record<string, number> = {}): number {
   switch (e.k) {
     case 'num':
@@ -213,10 +231,14 @@ export function evalExpr(e: Expr, env: Record<string, number> = {}): number {
         case '/':
           return a / b;
         case '^':
-          // 负底数的奇数分母分数次幂（如 x^(1/3)）按实数立方根理解
+          // 负底数的奇数分母分数次幂 p/q（如 x^(1/3)、x^(2/3)）按实数根理解：分子 p 为奇数取负、为偶数取正。
+          // 指数含变量时只认 1/q：(-2)^x 不是实函数，不能让相邻采样点忽正忽负。
           if (a < 0 && !Number.isInteger(b)) {
-            const inv = 1 / b;
-            if (Number.isInteger(Math.round(inv)) && Math.abs(inv - Math.round(inv)) < 1e-9 && Math.round(inv) % 2 !== 0) return -Math.pow(-a, b);
+            const maxP = hasVar(e.b) ? 1 : MAX_POWER_NUMERATOR;
+            for (let p = 1; p <= maxP; p++) {
+              const q = p / Math.abs(b);
+              if (Math.abs(q - Math.round(q)) < 1e-9 && Math.round(q) % 2 !== 0) return (p % 2 !== 0 ? -1 : 1) * Math.pow(-a, b);
+            }
           }
           return Math.pow(a, b);
       }

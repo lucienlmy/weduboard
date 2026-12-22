@@ -22,6 +22,16 @@ const { parseExpr, evalExpr, evalConst, compileFn, parseFigureSpec, resolveFigur
   assert.equal(compileFn('2^-1')(0), 0.5);
   assert.equal(compileFn('(x+1)(x-1)')(3), 8);
   assert.ok(Math.abs(compileFn('x^(1/3)')(-8) + 2) < 1e-9);
+  // 奇数分母的分数次幂在负半轴也有值：分子偶数为正（x^(2/3) 是偶函数），分子奇数为负；偶数分母、无理数指数没有实数值
+  assert.ok(Math.abs(compileFn('x^(2/3)')(-8) - 4) < 1e-9);
+  assert.ok(Math.abs(compileFn('x^(5/3)')(-8) + 32) < 1e-9);
+  assert.ok(Math.abs(compileFn('x^(-2/3)')(-8) - 0.25) < 1e-9);
+  assert.ok(Math.abs(compileFn('x^0.6')(-32) + 8) < 1e-9);
+  assert.ok(Math.abs(evalConst('(-8)^(2/3)') - 4) < 1e-9);
+  for (const [expr, x] of [['x^(1/2)', -4], ['x^(3/4)', -16], ['x^1.5', -4], ['x^pi', -2], ['x^sqrt(2)', -2]] as const) assert.ok(Number.isNaN(compileFn(expr)(x)), expr);
+  // 指数含变量时只认 1/q（(-2)^x 不是实函数，相邻采样点不能忽正忽负）
+  assert.ok(Number.isNaN(compileFn('(-2)^x')(2 / 3)) && Number.isNaN(compileFn('x^x')(-2 / 3)));
+  assert.ok(Math.abs(compileFn('x^x')(-1 / 3) + 3 ** (1 / 3)) < 1e-9);
   assert.equal(compileFn('1/x')(0), Infinity);
   for (const bad of ['alert(1)', 'constructor', 'x.y', '[1]', 'x=1', 'this', '__proto__', 'sin', 'max(1)', '1+', '((1)', 'y+1', '`1`', "'a'", 'a'.repeat(200)])
     assert.throws(() => parseExpr(bad, ['x']), undefined, bad);
@@ -107,6 +117,11 @@ const tri = {
   const rc = resolveFigure(cube);
   assert.ok(Math.abs(rc.pts.get('D').x - Math.SQRT1_2) < 1e-9 && rc.projected.has('M'));
   assert.deepEqual(checkFigure(cube, rc, { target: 'explanation' }), [], '立体图投影后的直角不做平面度量检查');
+  // 函数图象上的点：y = x^(2/3) 在 x = -8 处是 4
+  const cusp = parseFigureSpec({ version: 1, kind: 'coordinate', view: { x: [-9, 9], y: [-1, 5] }, points: [{ id: 'P', onGraph: 'x^(2/3)', x: -8 }], items: [{ type: 'function', expr: 'x^(2/3)' }] }).spec;
+  const rcusp = resolveFigure(cusp);
+  assert.deepEqual(rcusp.errors, []);
+  assert.ok(near(rcusp.pts.get('P'), -8, 4));
   ok('几何求解：极坐标/中点/垂足/旋转/对称/重心/交点/比例点精确；平行线求交报错；斜二测投影且不对投影图做度量检查');
 }
 
