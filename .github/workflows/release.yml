@@ -73,8 +73,8 @@ jobs:
           ELECTROBUN_APPLEAPIKEY_P8_BASE64: ${{ secrets.ELECTROBUN_APPLEAPIKEY_P8_BASE64 }}
         run: |
           if [ -z "$MACOS_CERT_P12_BASE64" ]; then
-            echo "MACOS_CERT_P12_BASE64 not configured; building unsigned macOS bundle."
-            exit 0
+            echo "::error::Missing macOS signing certificate. Refusing to publish an unsigned installer."
+            exit 1
           fi
 
           CERT_PATH="$RUNNER_TEMP/cert.p12"
@@ -148,6 +148,22 @@ jobs:
             echo "::warning::No installer matching ${{ matrix.installer_glob }} found in desktop-bun/artifacts/"
           fi
 
+      - name: Verify macOS installer before upload
+        if: startsWith(matrix.id, 'macos-')
+        shell: bash
+        run: |
+          set -euo pipefail
+          dmg="dist-upload/installers/${{ matrix.canonical_installer }}"
+          verify() {
+            codesign --verify --deep --strict -R '=anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$1"
+            xcrun stapler validate "$1"
+          }
+          verify "$dmg"
+          mount_dir=$(mktemp -d)
+          hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mount_dir" "$dmg"
+          trap 'hdiutil detach "$mount_dir"' EXIT
+          verify "$mount_dir/WeduBoard.app"
+
       - name: Upload platform artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -204,7 +220,7 @@ jobs:
               return {
                 ...d,
                 available: true,
-                url: `${base}/${d.file}`,
+                url: `${base}/${d.file}?v=${encodeURIComponent(version)}`,
                 size: buf.length,
                 sha256: crypto.createHash("sha256").update(buf).digest("hex"),
               };
@@ -236,14 +252,14 @@ jobs:
             echo "No artifacts found in out/r2; skipping R2 upload."
             exit 0
           fi
-          # 1. 先上传二进制包与补丁（长缓存）
+          # 1. 安装包和全量更新包会同名覆盖，缓存使用前必须重新验证。
           aws s3 cp out/r2/ "s3://${R2_BUCKET}/releases/" \
             --endpoint-url "${R2_ENDPOINT}" \
             --recursive \
             --exclude "*-update.json" \
             --exclude "latest.json" \
             --exclude "SHA256SUMS.txt" \
-            --cache-control "public, max-age=31536000"
+            --cache-control "no-cache, max-age=0, must-revalidate"
 
           # 2. 最后上传更新清单（不缓存，确保客户端立刻发现新版本）
           aws s3 cp out/r2/ "s3://${R2_BUCKET}/releases/" \
