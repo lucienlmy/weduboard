@@ -1,5 +1,5 @@
 // 「按知识点出题 / 综合题」对话框。
-// - 知识点：多选标签 + 输入建议（本板 → 其他白板 → 内置目录），可按学段浏览目录；
+// - 知识点：多选标签 + 输入建议（本板 → 其他白板 → 内置目录），可按年级浏览目录；
 // - 来源题（可选）：白板上的题卡或原题；有来源题或勾选「综合题」→ 融合成综合题，生成的题挂在来源题下（多条入线）；
 // - 参数与板书出题一致：题型多选、难度、数量、学段、学科、教学目标、额外要求。
 import { SubjectField } from '../subjects/SubjectField';
@@ -157,7 +157,7 @@ export function ComposeDialog({ req, aiReady, notify }: { req: ComposeOpen; aiRe
                 onClick={() => setBrowse((v) => !v)}
                 disabled={!catalog.length}
               >
-                {browse ? '收起目录' : '展开目录'}
+                {!catalog.length ? '暂无目录' : browse ? '收起目录' : '展开目录'}
               </button>
             </div>
             {browse && catalog.length > 0 && (
@@ -232,7 +232,7 @@ export function ComposeDialog({ req, aiReady, notify }: { req: ComposeOpen; aiRe
                 <SubjectField params={params} onParams={setParams} />
               </div>
               <div className="field-label">
-                <span>学段</span>
+                <span>年级</span>
                 <GradeField value={params.grade} onChange={(v) => set({ grade: v })} />
               </div>
             </div>

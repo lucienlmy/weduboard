@@ -932,6 +932,15 @@ const item = (id: string, type: string, boardId: string, cardId: string, extra: 
   assert.match(K.knowledgePointErrors(['1', '2', '3', '4', '5'])[0], /最多 4 个/);
   // 学段与目录
   assert.deepEqual(['八年级', '初二', '高一', '高中', '五年级', '小学', '', '大学'].map(K.stageOf), ['初中', '初中', '高中', '高中', '小学', '小学', null, null]);
+  const first = K.catalogFor('数学', '一年级');
+  const second = K.catalogFor('数学', '二年级');
+  assert.ok(first.includes('10以内加减法') && !first.includes('乘法口诀'));
+  assert.ok(second.includes('乘法口诀') && !second.includes('10以内加减法'));
+  assert.ok([...first, ...second].every((point) => K.catalogFor('数学', '小学').includes(point)));
+  assert.deepEqual(K.catalogFor('数学', '初二'), K.catalogFor('数学', '八年级'));
+  assert.ok(!K.catalogFor('数学', '七年级').includes('勾股定理'));
+  assert.ok(!K.catalogFor('物理', '八年级').includes('欧姆定律') && K.catalogFor('物理', '九年级').includes('欧姆定律'));
+  assert.deepEqual(K.catalogFor('化学', '八年级'), []);
   assert.ok(K.catalogFor('数学', '八年级').includes('勾股定理') && !K.catalogFor('数学', '八年级').includes('导数与极值'), '按学段取目录');
   assert.ok(K.catalogFor('高中物理', '高二').includes('电磁感应'), '学科名包含即可');
   assert.ok(K.catalogFor('化学', '').includes('氧化还原反应') && K.catalogFor('化学', '').includes('质量守恒定律'), '学段不明：全部学段');
