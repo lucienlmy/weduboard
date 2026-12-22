@@ -1,7 +1,7 @@
 {
   "name": "weduboard",
   "private": true,
-  "version": "0.2.8",
+  "version": "0.2.9",
   "license": "SEE LICENSE IN LICENSE",
   "description": "写写画画就能出题的教师白板与教研工作台",
   "workspaces": [
