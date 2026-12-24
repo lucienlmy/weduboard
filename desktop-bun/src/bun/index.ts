@@ -280,6 +280,7 @@ async function pickLocalFolder(backup = false): Promise<{ ok: boolean; path?: st
 }
 
 const externalLinks = new Set([
+	...["conic", "func", "float", "atom", "earth", "cell", "waves", "periodic"].map((slug) => "https://wedulab.com/labs/" + slug),
 	"https://platform.deepseek.com/",
 	"https://platform.deepseek.com/api_keys",
 	"https://api-docs.deepseek.com/zh-cn/quick_start/pricing/",

@@ -6,12 +6,10 @@
 //   单次调用另有总时长上限。思考内容（reasoning_content / reasoning / thinking）不进结果，只算作「还活着」。
 //   网关忽略 stream 直接回 JSON 时照常解析。WEDUBOARD_AI_STREAM=false 可改回非流式。
 // - content 可以是字符串，也可以是分段数组（[{type:'thinking'…},{type:'text'…}]）：只取文本段；<think>…</think> 去掉。
-// - finish_reason = length：输出被截断。JSON 已完整就照用；否则放大 max_tokens 重试一次，仍截断则给出明确提示。
-//   推理模型的思考也计入上限：WEDUBOARD_AI_MAX_TOKENS（默认 8000）、WEDUBOARD_AI_MIN_TOKENS（每次调用的下限）、
-//   WEDUBOARD_AI_REASONING_HEADROOM（每次额外加的思考余量）。
+// - 单次输出长度由模型服务决定。finish_reason = length 时保留完整 JSON，残缺时重试一次。
 // - 上游 408 / 425 / 429 / 499 / 5xx、连接被重置、网关「canceled」、空闲超时：退避重试（有上限，遵守 Retry-After）。
 //   我们自己取消（用户取消、浏览器断开、任务超时 → ctx.signal）时绝不重试，并且错误信息与上游取消区分开。
-// - 400/422 说某个参数不支持（temperature、response_format、stream_options、stream、max_tokens）：去掉 / 换掉该参数立即重试，
+// - 400/422 说某个参数不支持（temperature、response_format、stream_options、stream）：去掉 / 换掉该参数立即重试，
 //   并在本进程内记住（之后的调用不再发送）。WEDUBOARD_AI_TEMPERATURE=none 可直接不发 temperature。
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -23,6 +21,8 @@ import { startModelActivity, type ModelActivity } from './modelActivity.js';
 import { recordTokens, reserveModelCall } from './usage.js';
 
 export interface LlmCtx {
+  onProgress?: (event: { phase: 'request'; model: string } | { phase: 'output'; text: string } | { phase: 'repair' }) => void;
+  onSpeed?: (speed: number | null, estimated: boolean) => void;
   identity: string;
   signal: AbortSignal;
 }
@@ -43,8 +43,6 @@ export interface JsonCallOptions<S extends z.ZodTypeAny> {
   role?: ModelRole;
   /** 额外的业务校验；返回错误信息（空数组表示通过）。可就地规范化对象。attempt：0 = 首次，1 = 修复重试 */
   validate?: (v: z.infer<S>, attempt: number) => string[];
-  /** 这次调用期望的输出上限（会被 WEDUBOARD_AI_MIN_TOKENS 抬高，并加上思考余量） */
-  maxTokens?: number;
 }
 
 // ---------------- 兼容性：本进程内记住上游不接受的参数 ----------------
@@ -53,7 +51,6 @@ export interface Compat {
   responseFormat: boolean;
   streamOptions: boolean;
   stream: boolean;
-  maxTokensParam: 'max_tokens' | 'max_completion_tokens' | 'none';
 }
 let compat: Compat = freshCompat();
 const dbCompatByEndpoint = new Map<string, Compat>();
@@ -64,7 +61,6 @@ function freshCompat(ep?: ResolvedEndpoint): Compat {
     responseFormat: (ep ? ep.responseFormat : config.ai.responseFormat) !== 'none',
     streamOptions: config.ai.streamUsage,
     stream: config.ai.stream,
-    maxTokensParam: config.ai.maxTokensParam,
   };
 }
 function compatFor(ep: ResolvedEndpoint): Compat {
@@ -269,7 +265,8 @@ async function requestOnce(ctx: LlmCtx, body: Record<string, unknown>, ep: Resol
       throw new CallFailure('http', `HTTP ${res.status}`, res.status, parseRetryAfter(res.headers.get('retry-after')), upstreamMessage(t));
     }
     const ctype = res.headers.get('content-type') ?? '';
-    if (body.stream && ctype.includes('text/event-stream') && res.body) return await readStream(res.body, alive, activity);
+    if (body.stream && ctype.includes('text/event-stream') && res.body)
+      return await readStream(res.body, alive, activity, ctx.onProgress);
     // 非流式（或网关忽略了 stream）：整份 JSON
     const text = await res.text();
     let j: { choices?: { message?: { content?: unknown; reasoning_content?: unknown; reasoning?: unknown }; finish_reason?: string | null }[]; usage?: CallResult['usage']; error?: { message?: string } };
@@ -280,6 +277,7 @@ async function requestOnce(ctx: LlmCtx, body: Record<string, unknown>, ep: Resol
     }
     if (j.error && !j.choices) throw new CallFailure('sse', '上游错误', 0, null, String(j.error.message ?? '').slice(0, 300));
     const c = j.choices?.[0];
+    ctx.onProgress?.({ phase: 'output', text: contentText(c?.message?.content) });
     return {
       text: contentText(c?.message?.content),
       finishReason: c?.finish_reason ?? null,
@@ -296,7 +294,7 @@ async function requestOnce(ctx: LlmCtx, body: Record<string, unknown>, ep: Resol
 }
 
 /** 解析 chat.completion.chunk 的 SSE 流。任何一行（含 `:` 心跳注释、思考增量）都算活动。 */
-export async function readStream(stream: ReadableStream<Uint8Array>, alive: () => void = () => undefined, activity?: ModelActivity): Promise<CallResult> {
+export async function readStream(stream: ReadableStream<Uint8Array>, alive: () => void = () => undefined, activity?: ModelActivity, progress?: LlmCtx['onProgress']): Promise<CallResult> {
   const reader = stream.getReader();
   const dec = new TextDecoder();
   let buf = '';
@@ -324,6 +322,7 @@ export async function readStream(stream: ReadableStream<Uint8Array>, alive: () =
       const d = (ch.delta ?? ch.message ?? {}) as Record<string, unknown>;
       const text = contentText(d.content);
       out.text += text;
+      if (text) progress?.({ phase: 'output', text: out.text });
       activity?.delta(text);
       activity?.delta(contentText(d.reasoning_content ?? d.reasoning ?? d.thinking));
       if (d.reasoning_content || d.reasoning || d.thinking) out.reasoning = true;
@@ -384,36 +383,24 @@ export function rejectedParam(message: string, body: Record<string, unknown>): k
   if (body.stream_options && /stream_options|include_usage/.test(m)) return 'streamOptions';
   if (body.response_format && /response_format|json_object|json_schema|response format/.test(m)) return 'responseFormat';
   if (body.temperature !== undefined && /temperature/.test(m)) return 'temperature';
-  if (body.max_tokens !== undefined && /max_tokens/.test(m) && !/max_completion_tokens.*(not|unsupported)/.test(m)) return 'maxTokensParam';
-  if (body.max_completion_tokens !== undefined && /max_completion_tokens/.test(m)) return 'maxTokensParam';
   if (body.stream && /\bstream(ing)?\b/.test(m)) return 'stream';
   return null;
 }
 
-function applyFallback(targetCompat: Compat, k: keyof Compat, body: Record<string, unknown>) {
-  if (k === 'maxTokensParam') {
-    targetCompat.maxTokensParam = body.max_tokens !== undefined ? 'max_completion_tokens' : 'max_tokens';
-  } else targetCompat[k] = false as never;
-  console.warn(`[llm] 模型服务不接受参数「${k}」，本进程之后的调用不再发送 / 已改用兼容写法（${JSON.stringify(targetCompat)}）`);
+function applyFallback(targetCompat: Compat, k: keyof Compat) {
+  targetCompat[k] = false;
+  console.warn(`[llm] 模型服务不接受参数「${k}」，本进程之后的调用不再发送（${JSON.stringify(targetCompat)}）`);
 }
 
 // ---------------- 构造请求体 ----------------
-export function effectiveMaxTokens(requested: number | undefined, ep?: ResolvedEndpoint): number {
-  const defaultMax = ep ? ep.maxTokens : config.ai.maxTokens;
-  const headroom = ep ? ep.reasoningHeadroom : config.ai.reasoningHeadroom;
-  const want = Math.max(requested ?? defaultMax, config.ai.minTokens);
-  return Math.min(config.ai.maxTokensCap, want + headroom);
-}
-
 function buildBody(
   messages: Msg[],
-  o: { schemaName: string; jsonSchema?: unknown; maxTokens: number },
+  o: { schemaName: string; jsonSchema?: unknown },
   ep: ResolvedEndpoint,
   c: Compat,
 ): Record<string, unknown> {
   const body: Record<string, unknown> = { model: ep.model, messages };
   if (c.temperature && ep.temperature !== null) body.temperature = ep.temperature;
-  if (c.maxTokensParam !== 'none') body[c.maxTokensParam] = o.maxTokens;
   if (c.responseFormat) {
     if (ep.responseFormat === 'json_object') body.response_format = { type: 'json_object' };
     else if (ep.responseFormat === 'json_schema' && o.jsonSchema)
@@ -444,30 +431,30 @@ export const backoffMs = (attempt: number, retryAfter: number | null) =>
   retryAfter ?? Math.min(15_000, config.ai.retryBaseMs * 2 ** attempt + Math.floor(Math.random() * Math.min(250, config.ai.retryBaseMs)));
 
 /**
- * 一次模型调用（含重试、参数回退、截断放大）。返回正文文本（已去掉思考）。
+ * 一次模型调用（含重试和参数回退）。返回正文文本（已去掉思考）。
  */
 async function rawCall(
   ctx: LlmCtx,
   messages: Msg[],
-  opts: { sessionId: string; schemaName: string; jsonSchema?: unknown; maxTokens?: number; role?: ModelRole },
+  opts: { sessionId: string; schemaName: string; jsonSchema?: unknown; role?: ModelRole },
 ): Promise<string> {
   const ep = resolveModelEndpoint(opts.role ?? 'default');
   if (!ep) throw notConfiguredError(missingModelEnv());
   const c = compatFor(ep);
-  let maxTokens = effectiveMaxTokens(opts.maxTokens, ep);
+  let truncationRetried = false;
   let failures = 0;
   let fallbacks = 0;
-  let grown = false;
   let emptyRetried = false;
   let tries = 0;
   for (;;) {
     if (ctx.signal.aborted) throw toApiError(new CallFailure('ours', '已取消'), tries);
-    const body = buildBody(messages, { ...opts, maxTokens }, ep, c);
+    const body = buildBody(messages, opts, ep, c);
     reserveModelCall(ctx.identity);
     tries++;
     let r: CallResult;
-    const activity = startModelActivity(ctx.identity, ep.model);
+    const activity = startModelActivity(ctx.identity, ep.model, false, ctx.onSpeed);
     try {
+      ctx.onProgress?.({ phase: 'request', model: ep.model });
       r = await requestOnce(ctx, body, ep, opts.sessionId, activity);
       activity.usage(r.usage);
       activity.finish(true);
@@ -487,7 +474,7 @@ async function rawCall(
         if (fallbacks < 4) {
           const k = rejectedParam(f.upstreamMessage, body);
           if (k) {
-            applyFallback(c, k, body);
+            applyFallback(c, k);
             fallbacks++;
             continue;
           }
@@ -507,27 +494,22 @@ async function rawCall(
     const text = stripThinking(r.text);
     if (r.finishReason === 'length') {
       if (jsonComplete(text)) return text;
-      if (!grown && maxTokens < config.ai.maxTokensCap) {
-        grown = true;
-        maxTokens = Math.min(config.ai.maxTokensCap, maxTokens * 2);
+      if (!truncationRetried) {
+        truncationRetried = true;
         continue;
       }
       throw new ApiError(
         'MODEL_OUTPUT_TRUNCATED',
-        `模型输出被截断（finish_reason = length，上限 ${maxTokens} tokens${r.reasoning ? '，其中大部分用在了思考上' : ''}）。推理模型的思考也计入上限：请调大 WEDUBOARD_AI_MAX_TOKENS 或 WEDUBOARD_AI_REASONING_HEADROOM。`,
+        '模型服务截断了输出（finish_reason = length）。推理模型的思考也可能占用输出额度，请检查服务商限制或更换模型。',
         502,
       );
     }
     if (!text) {
       if (!emptyRetried) {
         emptyRetried = true;
-        if (r.reasoning && !grown && maxTokens < config.ai.maxTokensCap) {
-          grown = true;
-          maxTokens = Math.min(config.ai.maxTokensCap, maxTokens * 2);
-        }
         continue;
       }
-      throw new ApiError('MODEL_EMPTY_OUTPUT', `模型返回了空内容${r.reasoning ? '（只有思考、没有正文，可能是输出上限太小：调大 WEDUBOARD_AI_MAX_TOKENS / WEDUBOARD_AI_REASONING_HEADROOM）' : ''}，请重试或换用其他模型。`, 502);
+      throw new ApiError('MODEL_EMPTY_OUTPUT', `模型返回了空内容${r.reasoning ? '（只有思考、没有正文，请检查模型服务的输出额度）' : ''}，请重试或换用其他模型。`, 502);
     }
     return text;
   }
@@ -562,7 +544,7 @@ export async function chatJson<S extends z.ZodTypeAny>(ctx: LlmCtx, o: JsonCallO
   const sessionId = randomUUID();
   let lastErrors: string[] = [];
   for (let attempt = 0; attempt < 2; attempt++) {
-    const raw = await rawCall(ctx, messages, { sessionId, schemaName: o.schemaName, jsonSchema, maxTokens: o.maxTokens, role: o.role });
+    const raw = await rawCall(ctx, messages, { sessionId, schemaName: o.schemaName, jsonSchema, role: o.role });
     let errors: string[] = [];
     try {
       const parsed = o.schema.safeParse(extractJson(raw));
@@ -575,6 +557,7 @@ export async function chatJson<S extends z.ZodTypeAny>(ctx: LlmCtx, o: JsonCallO
     } catch (e) {
       errors = [`不是合法 JSON：${(e as Error).message}`];
     }
+    if (attempt === 0) ctx.onProgress?.({ phase: 'repair' });
     lastErrors = errors;
     messages.push({ role: 'assistant', content: raw.slice(0, 6000) });
     messages.push({

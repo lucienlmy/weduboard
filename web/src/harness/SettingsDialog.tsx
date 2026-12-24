@@ -219,7 +219,6 @@ export function SettingsDialog({ initialTab, onClose, onChanged, notify }: Props
   const [allowEmptyKey, setAllowEmptyKey] = useState(false);
   const [selectedModel, setSelectedModel] = useState('');
   const [modelChoices, setModelChoices] = useState<string[]>([]);
-  const [headroom, setHeadroom] = useState(0);
   const [testing, setTesting] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [savingProv, setSavingProv] = useState(false);
@@ -350,7 +349,6 @@ export function SettingsDialog({ initialTab, onClose, onChanged, notify }: Props
     setAllowEmptyKey(p?.allowEmptyKey ?? false);
     setModelChoices(p?.suggestedModels ?? []);
     setSelectedModel(p?.suggestedModels[0] ?? '');
-    setHeadroom(p?.id === 'deepseek' ? 8000 : 0);
     setProbeMsg(null);
   };
 
@@ -382,7 +380,6 @@ export function SettingsDialog({ initialTab, onClose, onChanged, notify }: Props
     const choices = [...new Set([...p.models, ...(matchedPreset?.suggestedModels ?? [])])];
     setModelChoices(choices);
     setSelectedModel(p.models[0] ?? choices[0] ?? '');
-    setHeadroom(p.extra.reasoningHeadroom ?? 0);
     setProbeMsg(null);
     setProviderMode('manual');
   };
@@ -482,7 +479,6 @@ export function SettingsDialog({ initialTab, onClose, onChanged, notify }: Props
         apiKey: editingProvId && !apiKey.trim() ? undefined : apiKey.trim(),
         allowEmptyKey,
         models: [model],
-        extra: { reasoningHeadroom: headroom > 0 ? headroom : 0 },
       });
       const wasEditing = Boolean(editingProvId);
       setApiKey('');
@@ -749,9 +745,6 @@ export function SettingsDialog({ initialTab, onClose, onChanged, notify }: Props
                                   {m}
                                 </span>
                               ))}
-                              {(p.extra.reasoningHeadroom ?? 0) > 0 && (
-                                <span className="prov-meta-tag">思考余量 {p.extra.reasoningHeadroom}</span>
-                              )}
                             </div>
 
                             <div className="prov-card-foot">
@@ -1150,18 +1143,6 @@ export function SettingsDialog({ initialTab, onClose, onChanged, notify }: Props
                     placeholder="点击选择模型，或先扫描服务端"
                   />
                 </div>
-                <label className="harness-field">
-                  <span>推理模型思考余量 Tokens（普通模型填 0，R1/QwQ 建议 8000）</span>
-                  <input
-                    className="ui-input"
-                    type="number"
-                    min={0}
-                    max={32000}
-                    step={1000}
-                    value={headroom}
-                    onChange={(e) => setHeadroom(Math.max(0, Number(e.target.value) || 0))}
-                  />
-                </label>
 
                 {probeMsg && (
                   <div className={`harness-probe ${probeMsg.ok ? 'is-ok' : 'is-err'}`}>

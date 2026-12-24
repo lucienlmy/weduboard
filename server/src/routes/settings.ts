@@ -49,8 +49,6 @@ const providerUpsertSchema = z.object({
   extra: z
     .object({
       temperature: z.number().min(0).max(2).nullable().optional(),
-      maxTokens: z.number().int().min(256).max(64000).optional(),
-      reasoningHeadroom: z.number().int().min(0).max(32000).optional(),
       responseFormat: z.enum(['json_schema', 'json_object', 'none']).optional(),
     })
     .optional(),

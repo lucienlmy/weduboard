@@ -149,6 +149,7 @@ const { db } = await import(src('persistence/db.ts'));
 
   const raw = [{ kind: 'image', assetId: 'a_x' }, { kind: 'image' }, null, { kind: 'stroke', assetId: 'a_y' }, { kind: 'image', assetId: 'a_x' }];
   assert.deepEqual(fmt.assetIdsOf(raw), ['a_x']);
+  assert.deepEqual(fmt.assetIdsOf([...raw, {kind:'creation', assetId:'a_cover'}, {kind:'creation'}]), ['a_x', 'a_cover']);
   ok('脏数据中的图片引用被安全忽略');
 }
 

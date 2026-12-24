@@ -9,7 +9,7 @@ import type { BoardElement } from '../board/types';
 import type { QuestionCard } from './types';
 import { anchorBox, anchorPort, cardPort, linkPath, mergedLink, sourceKeyOf, type Box } from './provenance';
 import { KpChips } from './KpChips';
-import { cardHeight } from './arrange';
+import { cardHeight, toBox } from './arrange';
 import { findSourceFigure } from '../figures/ai/boardFigure';
 import { openContextMenu } from '../ui/ContextMenu';
 import { ui } from '../ui/uiStore';
@@ -175,6 +175,29 @@ export function ProvenanceLayer({ cards, elements, zoom, present, letters, hot, 
   return (
     <>
       <svg className="prov-layer" width="1" height="1" aria-hidden="true">
+        {elements.map((el) => {
+          if (el.kind !== 'creation' || !el.sourceCardId) return null;
+          const card = byId.get(el.sourceCardId);
+          if (!card) return null;
+          const a = boxOf(card);
+          const b = toBox(liveElementsBBox([el], live.moving, live.overrides));
+          // 左右排列从两侧连，上下排列改用上下边，避免曲线穿过课件。
+          const horizontal = a.x + a.w <= b.x || b.x + b.w <= a.x;
+          if (!horizontal && a.y < b.y + b.h && b.y < a.y + a.h) return null;
+          const flip = (r: Box) => horizontal ? r : { x: r.y, y: r.x, w: r.h, h: r.w };
+          const from = anchorPort(flip(a), flip(b));
+          const to = anchorPort(flip(b), flip(a)).p;
+          const line = linkPath(from.p, to, from.side, 0);
+          return (
+            <g key={el.id} className={`prov-link is-lesson ${cls(!!hot?.cards.has(card.id))}`}
+              transform={horizontal ? undefined : 'matrix(0 1 1 0 0 0)'}>
+              <path d={line.d} strokeWidth={sw * 1.3} strokeDasharray={`0 ${6 * k}`} />
+              <circle cx={from.p.x} cy={from.p.y} r={4 * k} strokeWidth={sw} />
+              <circle cx={to.x} cy={to.y} r={5 * k} strokeWidth={sw} />
+              <circle cx={to.x} cy={to.y} r={2 * k} fill="currentColor" />
+            </g>
+          );
+        })}
         {[...groups.entries()].map(([key, g]) => (
           <rect
             key={`a_${key}`}

@@ -1,3 +1,4 @@
+import { registerCreation } from './routes/creation.js';
 // Fastify 应用装配（不监听端口）：index.ts 用它启动服务；check:sqlite 用它在进程内（inject）验证数据接口。
 import Fastify, { type FastifyInstance } from 'fastify';
 import fastifyStatic from '@fastify/static';
@@ -48,6 +49,14 @@ export async function buildApp(
   app.addHook('onSend', async (req, reply, payload) => {
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Referrer-Policy', 'no-referrer');
+    // 静态沙箱入口刷新时也必须保留同一套 CSP，避免 304 把缓存的课件策略改为主页面策略。
+    const frame = req.url.split('?')[0] === '/lesson-frame.html';
+    const html = reply.statusCode === 200 && reply.getHeader('content-type')?.toString().includes('text/html');
+    if (frame && (reply.statusCode === 304 || html)) {
+      reply.header('X-Frame-Options', 'SAMEORIGIN');
+      reply.header('Content-Security-Policy', "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'self'; frame-src about:; img-src data:; font-src data:; base-uri 'none'; form-action 'none'");
+      return payload;
+    }
     reply.header('X-Frame-Options', 'DENY');
     if (!req.url.startsWith('/api/')) {
       reply.header(
@@ -96,6 +105,9 @@ export async function buildApp(
     setActiveHarnessStore(harnessStore);
   }
 
+  if (repo.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='creation_jobs'").get()) {
+    registerCreation(app, repo);
+  }
   registerData(app, repo);
   registerMisc(app, opts.appVersion);
   registerRecognize(app);

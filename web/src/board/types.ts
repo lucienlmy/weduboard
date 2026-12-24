@@ -76,7 +76,21 @@ export interface ImageEl {
   figure?: import('../figures/ai/boardFigure').BoardFigureMeta;
 }
 
-export type BoardElement = StrokeEl | ShapeEl | TextEl | ImageEl;
+export interface CreationEl {
+  id: string;
+  kind: 'creation';
+  versionId: string;
+  sourceCardId?: string;
+  assetId?: string;
+  title?: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  createdAt: number;
+}
+export type ResizableEl = ImageEl | CreationEl;
+export type BoardElement = CreationEl | StrokeEl | ShapeEl | TextEl | ImageEl;
 
 export interface Viewport {
   /** 屏幕左上角对应的世界坐标 */

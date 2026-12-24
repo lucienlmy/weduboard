@@ -6,6 +6,7 @@ export function buildPreloadScript(desktopToken: string, platform: string): stri
 	const plat = JSON.stringify(platform);
 
 	return `(function () {
+  if (window !== window.top) return;
   if (window.__weduboardPreloadInstalled) return;
   window.__weduboardPreloadInstalled = true;
 

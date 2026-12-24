@@ -161,7 +161,6 @@ export async function runBlindSolverVerifier(
     userText: `<verify_input>\n${JSON.stringify(payload)}\n</verify_input>\n只输出 JSON。`,
     schema: blindVerifySchema,
     schemaName: 'blind_verify',
-    maxTokens: 2000,
   });
 
   const issues: VerifierIssue[] = [];

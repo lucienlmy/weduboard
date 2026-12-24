@@ -1,3 +1,4 @@
+import {packLessons} from '../creation/api';
 // 备份文件中的插图与题图：导出时把当前板书引用的图片（板书元素 + 题卡题图/解析图/版本历史）以 data URL 附在 assets 字段；
 // 导入时校验格式（只接受 PNG/JPEG/WebP 位图，魔数必须与声明一致）后写入本机资源库。
 import type { Board } from '../board/store';
@@ -44,7 +45,8 @@ export async function exportBackup(board: Board, read: Reader): Promise<string> 
   if (missing.length) throw new Error(`有 ${missing.length} 张图片未能从本机读取，备份会缺图`);
   const { tutorial: _t, ...rest } = board;
   void _t;
-  return JSON.stringify(Object.keys(assets).length ? { ...rest, assets } : rest);
+  const lessons = board.elements.some(e=>e.kind==='creation') ? await packLessons(board) : [];
+  return JSON.stringify({ ...rest, ...(Object.keys(assets).length ? {assets} : {}), ...(lessons.length ? {lessons} : {}) });
 }
 
 const OK_MIME: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpeg', 'image/webp': 'webp' };

@@ -23,7 +23,7 @@ const missing = missingModelEnv();
 app.log.info(
   missing.length
     ? `模型未配置（缺少 ${missing.join(', ')}）：AI 接口将返回 MODEL_NOT_CONFIGURED，不会外发任何请求。`
-    : `模型已配置：${config.ai.model} @ ${new URL(config.ai.baseUrl).host}（${config.ai.stream ? '流式' : '非流式'}，单次 ≤ ${Math.round(config.ai.modelTimeoutMs / 1000)} 秒、空闲 ≤ ${Math.round(config.ai.idleTimeoutMs / 1000)} 秒，重试 ${config.ai.retries} 次，max_tokens ${config.ai.maxTokens}${config.ai.reasoningHeadroom ? ` + 思考余量 ${config.ai.reasoningHeadroom}` : ''}）`,
+    : `模型已配置：${config.ai.model} @ ${new URL(config.ai.baseUrl).host}（${config.ai.stream ? '流式' : '非流式'}，单次 ≤ ${Math.round(config.ai.modelTimeoutMs / 1000)} 秒、空闲 ≤ ${Math.round(config.ai.idleTimeoutMs / 1000)} 秒，重试 ${config.ai.retries} 次，输出长度由模型服务决定）`,
 );
 for (const w of aiConfigWarnings()) app.log.warn(`配置提示：${w}`);
 app.log.info(authRequired() ? '体验码校验：已开启（AI 与数据接口）' : '体验码校验：未开启（WEDUBOARD_ACCESS_CODES 为空，仅适合本地开发）');

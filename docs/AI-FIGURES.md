@@ -85,7 +85,7 @@
   "spec": { … }, "issues": [{ "level": "info", "message": "…" }] }
 ```
 
-- **沿用现有 AI 基础设施**：同一个 OpenAI 兼容适配器、`WEDUBOARD_AI_*` 配置、`WEDUBOARD_AI_MAX_TOKENS`、超时（单次 `MODEL_TIMEOUT_MS` 与空闲 `MODEL_IDLE_TIMEOUT_MS`，整体按 `aiRouteTimeoutMs()`，见 [MODEL-CALLS.md](./MODEL-CALLS.md)）、每码/全局每日调用与 token 额度、每分钟速率（计入同一个 `RATE_PER_MINUTE`）、用量记录（只记次数与 token）、取消（客户端断开即中止上游调用）、错误码与中文提示。**没有新增凭据、供应商或环境变量。**
+- **沿用现有 AI 基础设施**：同一个 OpenAI 兼容适配器、`WEDUBOARD_AI_*` 配置、超时（单次 `MODEL_TIMEOUT_MS` 与空闲 `MODEL_IDLE_TIMEOUT_MS`，整体按 `aiRouteTimeoutMs()`，见 [MODEL-CALLS.md](./MODEL-CALLS.md)）、每码/全局每日调用与 token 额度、每分钟速率（计入同一个 `RATE_PER_MINUTE`）、用量记录（只记次数与 token）、取消（客户端断开即中止上游调用）、错误码与中文提示。**没有新增凭据、供应商或环境变量。**
 - 未配置模型 → `503 MODEL_NOT_CONFIGURED`，不外发请求；前端「生成」按钮禁用并说明原因，不伪造任何图。演示教程白板上 `api.ts` 直接拒绝该请求。
 - 每次「生成 / 重新生成 / 按要求调整」= 1 次模型调用，结构不合格或首轮记号矛盾时再修复 1 次（最多 2 次）。
 - **只发送文字**：题目文字与已确认的图形条件（板书题取已确认识别结果中的图形/坐标图描述、采纳与未采纳的假设；子题取生成时冻结的图形条件）。不发送快照、题图或任何图片。

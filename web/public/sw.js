@@ -1,6 +1,6 @@
 // 最小离线缓存：让白板在断网时也能打开、书写（数据本就在 IndexedDB）。
 // /api 永不缓存——AI 功能明确依赖网络。
-const CACHE = 'weduboard-shell-v1';
+const CACHE = 'weduboard-shell-v6';
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/favicon.svg'])).then(() => self.skipWaiting()));
@@ -20,7 +20,7 @@ self.addEventListener('fetch', (e) => {
   // 视频拖动进度条会发起 Range 请求，交给服务器处理，避免向 Cache 写入部分响应。
   if (req.destination === 'video' || req.headers.has('range')) return;
 
-  if (req.mode === 'navigate') {
+  if (req.mode === 'navigate' && url.pathname !== '/lesson-frame.html') {
     // 页面：网络优先，离线时回退到缓存的应用外壳
     e.respondWith(
       fetch(req)

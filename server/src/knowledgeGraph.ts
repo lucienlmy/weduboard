@@ -333,7 +333,6 @@ export async function weaveKnowledgeGraph(
         userText,
         schema: kgWeaveOutputSchema,
         schemaName: 'knowledge_graph_weave',
-        maxTokens: 3200,
         validate: (v) => {
           const errs: string[] = [];
           const badClusters = v.nodeClusters.filter((c) => !validIds.has(c.id));

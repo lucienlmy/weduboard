@@ -1,0 +1,169 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-src about:; base-uri 'none'; form-action 'none'">
+<style>
+html,body{margin:0;overflow:hidden;height:100%;background:#f5f8fa}
+iframe{position:absolute;display:block;border:0;transform-origin:top left;background:white}
+</style>
+<iframe sandbox="allow-scripts" title="演示内容" referrerpolicy="no-referrer"></iframe>
+<script>
+const lesson = document.querySelector('iframe');
+let started=false;
+// Keep the lesson at a readable layout width, then fit the whole page to the board.
+let width, height, passes, layoutRatio;
+function fit(){
+  if(!innerWidth||!innerHeight)return;
+  const scale=Math.min(innerWidth/width,innerHeight/height);
+  Object.assign(lesson.style,{
+    width:width+'px',height:height+'px',transform:'scale('+scale+')',
+    left:(innerWidth-width*scale)/2+'px',top:(innerHeight-height*scale)/2+'px'
+  });
+  parent.postMessage({type:'size',width,height},'*');
+}
+function reset(){
+  if(!innerWidth||!innerHeight)return;
+  // 等比拖动期间复用已测量的内容尺寸，避免连续重排导致裁切或重置画布。
+  if(layoutRatio && Math.abs(innerHeight - innerWidth * layoutRatio) <= 2 * Math.max(1,layoutRatio)) {
+    fit();
+    return;
+  }
+  layoutRatio=innerHeight/innerWidth;
+  width=Math.max(800,innerWidth);
+  height=Math.max(300,Math.round(width*innerHeight/Math.max(1,innerWidth)));
+  passes=0;
+  fit();
+  if(started)lesson.contentWindow.postMessage({type:'remeasure'},'*');
+}
+reset();
+window.addEventListener('resize',reset);
+function measure(data){
+  if(data.vw!==width||data.vh!==height||!Number.isFinite(data.w)||!Number.isFinite(data.h))return;
+  // Bound reflow for viewport-relative layouts such as 100vh plus a fixed footer.
+  if(passes>=5||data.w>8192||data.h>8192)return;
+  if(data.w<=width+1&&data.h<=height+1)return;
+  passes++;
+  width=Math.max(width,Math.ceil(data.w));
+  height=Math.max(height,Math.ceil(data.h));
+  fit();
+}
+// This function runs inside the opaque lesson origin. Only a bounded raster leaves it.
+async function captureCover(){
+  const width=innerWidth, height=innerHeight;
+  const scale=Math.min(1,960/width,960/height);
+  const output=document.createElement('canvas');
+  output.width=Math.max(1,Math.round(width*scale));
+  output.height=Math.max(1,Math.round(height*scale));
+  const ctx=output.getContext('2d');
+  ctx.fillStyle='white';
+  ctx.fillRect(0,0,output.width,output.height);
+  const canvases=Array.from(document.querySelectorAll('canvas'));
+  try {
+    const copy=document.documentElement.cloneNode(true);
+    copy.querySelectorAll('script,meta,iframe,link').forEach(el=>el.remove());
+    copy.querySelectorAll('canvas').forEach((el,i)=>{
+      const original=canvases[i], image=document.createElement('img');
+      image.src=original.toDataURL();
+      const css=getComputedStyle(original);
+      for(const prop of css) image.style.setProperty(prop,css.getPropertyValue(prop));
+      el.replaceWith(image);
+    });
+    const content=new XMLSerializer().serializeToString(copy);
+    const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'" height="'+height+'"><foreignObject width="100%" height="100%">'+content+'</foreignObject></svg>';
+    const image=new Image();
+    image.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
+    await image.decode();
+    ctx.drawImage(image,0,0,output.width,output.height);
+    ctx.getImageData(0,0,1,1);
+  } catch {
+    if(!canvases.length) return null;
+    output.width=output.width;
+    ctx.fillStyle=getComputedStyle(document.body).backgroundColor;
+    ctx.fillRect(0,0,output.width,output.height);
+    for(const canvas of canvases){
+      const box=canvas.getBoundingClientRect();
+      ctx.drawImage(canvas,box.x*scale,box.y*scale,box.width*scale,box.height*scale);
+    }
+  }
+  return new Promise(resolve=>output.toBlob(resolve,'image/jpeg',0.84));
+}
+window.addEventListener('message', e=>{
+  if (e.source===parent && parent!==window) {
+    if (e.data?.type==='init' && !started && typeof e.data.html==='string') {
+      started=true;
+      if(window.weduboardDesktop || window.__weduboardPreloadInstalled){
+        parent.postMessage({type:'error',message:'此环境未隔离原生桥，请使用浏览器打开。'},'*');
+        return;
+      }
+      const diagnostics = `<script>
+      (()=>{
+        // 课件同步重绘 canvas 可能再次改变被观察的尺寸。WebKit 在沙箱中会把
+        // 这种布局循环和真实异常都报成 Script error.，因此从源头错开重绘。
+        const NativeObserver=window.ResizeObserver;
+        window.ResizeObserver=class ResizeObserver extends NativeObserver {
+          #pending=new Map();
+          #frame=0;
+          constructor(callback){
+            super(entries=>{
+              for(const entry of entries)this.#pending.set(entry.target,entry);
+              if(this.#frame)return;
+              this.#frame=requestAnimationFrame(()=>{
+                this.#frame=0;
+                const batch=Array.from(this.#pending.values());
+                this.#pending.clear();
+                if(batch.length)callback.call(this,batch,this);
+              });
+            });
+          }
+          unobserve(target){
+            super.unobserve(target);
+            this.#pending.delete(target);
+          }
+          disconnect(){
+            super.disconnect();
+            cancelAnimationFrame(this.#frame);
+            this.#frame=0;
+            this.#pending.clear();
+          }
+        };
+        addEventListener('error', e=>{
+          const message=String(e.message).slice(0,240);
+          parent.postMessage({type:'error',message:message==='Script error.'?'课件脚本出错，部分交互可能不可用':message},'*');
+        });
+        addEventListener('securitypolicyviolation', e=>parent.postMessage({type:'error',message:'已阻止 '+e.violatedDirective},'*'));
+        addEventListener('keydown', e=>{if(e.key==='Escape')parent.postMessage({type:'escape'},'*')});
+        addEventListener('load', ()=>{
+          let pending=0;
+          const report=()=>{
+            if(pending)return;
+            pending=requestAnimationFrame(()=>{
+              pending=0;
+              const doc=document.documentElement,body=document.body;
+              parent.postMessage({type:'measure',vw:innerWidth,vh:innerHeight,
+                w:Math.max(doc.scrollWidth,body.scrollWidth),
+                h:Math.max(doc.scrollHeight,body.scrollHeight)},'*');
+            });
+          };
+          const observer=new NativeObserver(report);
+          observer.observe(document.body);
+          for(const el of document.body.children)observer.observe(el);
+          addEventListener('resize',report);
+          addEventListener('message',e=>{if(e.source===parent&&e.data?.type==='remeasure')report()});
+          document.fonts?.ready.then(report);
+          report();
+          parent.postMessage({type:'ready'},'*');
+          if(${!!e.data.capture}) setTimeout(async ()=>{
+            const blob=await (${captureCover.toString()})().catch(()=>null);
+            parent.postMessage({type:'thumbnail',blob},'*');
+          },180);
+        });
+      })();
+      <\/script>`;
+      lesson.srcdoc='<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data:; font-src data:; base-uri \'none\'; form-action \'none\'">'+diagnostics+e.data.html;
+    } else if(e.data?.type==='linear') lesson.contentWindow.postMessage(e.data,'*');
+  } else if(e.source===lesson.contentWindow && e.data?.type==='measure'){
+    measure(e.data);
+  } else if(e.source===lesson.contentWindow && ['linear','error','ready','escape','thumbnail'].includes(e.data?.type)) {
+    parent.postMessage(e.data,'*');
+  }
+});
+</script>

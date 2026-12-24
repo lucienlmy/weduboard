@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { Stage } from '../creation/Stage';
+import { useEffect, useRef, useCallback } from 'react';
 import { store } from './store';
 import { HANDLE_SIZE_PX, Interaction, type InteractionOptions } from './interaction';
 import { visibleWorld } from './camera';
@@ -14,6 +15,8 @@ const MAX_BACKING_PIXELS = 16_777_216;
 const ACCENT = '#2b59c3';
 
 interface Props {
+  onInk: () => void;
+  present: boolean;
   options: InteractionOptions;
   onPenDetected: () => void;
   /** 右键 / 触屏长按：屏幕坐标、命中的元素 id、画布矩形 */
@@ -22,7 +25,21 @@ interface Props {
   interactionRef: React.MutableRefObject<Interaction | null>;
 }
 
-export function CanvasView({ options, onPenDetected, onTextRequest, interactionRef, onCanvasMenu }: Props) {
+export function CanvasView({ onInk, present, options, onPenDetected, onTextRequest, interactionRef, onCanvasMenu }: Props) {
+  const titles = useRef(new Map<string, string>());
+  const active = useRef(new Set<string>());
+  const redraw = useRef<() => void>(()=>{});
+  const setTitles = useCallback((map: Map<string, string>) => {
+    titles.current = map;
+    redraw.current();
+  }, []);
+  const setLayer = useCallback((id: string, ready: boolean) => {
+    const ids = new Set(active.current);
+    if (ready) ids.add(id);
+    else ids.delete(id);
+    active.current = ids;
+    redraw.current();
+  }, []);
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const cbRef = useRef({ onPenDetected, onTextRequest, onCanvasMenu });
@@ -46,6 +63,7 @@ export function CanvasView({ options, onPenDetected, onTextRequest, interactionR
       if (!raf) raf = requestAnimationFrame(render);
     };
 
+    redraw.current = requestRender;
     const it = new Interaction(store, {
       requestRender,
       onPenDetected: () => cbRef.current.onPenDetected(),
@@ -100,13 +118,14 @@ export function CanvasView({ options, onPenDetected, onTextRequest, interactionR
       const vp = store.board.viewport;
       const view = visibleWorld(vp, cssW, cssH);
       const els = store.board.elements;
+      const drawOptions = { activeCreations: active.current, creationTitles: titles.current };
       const hidden = new Set<string>();
       if (it.erasing) for (const id of it.erasing) hidden.add(id);
       if (it.moving) for (const id of it.moving.ids) hidden.add(id);
       if (it.resizing) hidden.add(it.resizing.orig.id);
 
       // 静态层：已完成的笔迹，只在元素/视口/隐藏集/图片加载状态变化时重绘
-      const key = [els, vp, cssW, cssH, dpr, it.erasing?.size ?? -1, it.moving ? it.moving.ids : null, it.resizing?.orig ?? null, assetsVersion()];
+      const key = [active.current, titles.current, els, vp, cssW, cssH, dpr, it.erasing?.size ?? -1, it.moving ? it.moving.ids : null, it.resizing?.orig ?? null, assetsVersion()];
       if (key.some((v, i) => v !== staticKey[i])) {
         staticKey = key;
         sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -114,20 +133,21 @@ export function CanvasView({ options, onPenDetected, onTextRequest, interactionR
         sctx.fillRect(0, 0, cssW, cssH);
         drawGrid(sctx);
         setWorld(sctx);
-        drawElements(sctx, els, view, {}, hidden);
+        drawElements(sctx, els, view, drawOptions, hidden);
       }
 
       ctx.setTransform(1, 0, 0, 1, 0, 0);
+      if (active.current.size) ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(staticLayer, 0, 0);
       setWorld(ctx);
 
       if (it.moving) {
         ctx.save();
         ctx.translate(it.moving.dx, it.moving.dy);
-        for (const el of store.getElements(it.moving.ids)) drawElement(ctx, el);
+        for (const el of store.getElements(it.moving.ids)) drawElement(ctx, el, drawOptions);
         ctx.restore();
       }
-      if (it.resizing) drawElement(ctx, it.resizing.el);
+      if (it.resizing) drawElement(ctx, it.resizing.el, drawOptions);
       if (it.currentStroke) drawElement(ctx, it.currentStroke, {}, true);
       if (it.currentShape) drawElement(ctx, it.currentShape);
 
@@ -319,7 +339,12 @@ export function CanvasView({ options, onPenDetected, onTextRequest, interactionR
 
   return (
     <div ref={wrapRef} className="canvas-wrap">
-      <canvas ref={canvasRef} className="board-canvas" />
+      <canvas ref={canvasRef} className="board-canvas" onDoubleClick={e=>{
+        const id=interactionRef.current?.elementAt(e.clientX,e.clientY);
+        if (id && store.getElement(id)?.kind==='creation') wrapRef.current?.querySelector<HTMLButtonElement>(`[data-lesson="${CSS.escape(id)}"]`)?.click();
+      }}/>
+      <Stage onTitles={setTitles} onLayer={setLayer} onInk={onInk} present={present} hand={options.tool === 'hand'}
+        onDrag={(event, id, onTap, corner) => interactionRef.current?.beginCreationDrag(event, id, onTap, corner)} />
     </div>
   );
 }

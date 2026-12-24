@@ -203,8 +203,6 @@ export interface ResolvedEndpoint {
   allowEmptyKey: boolean;
   model: string;
   temperature: number | null;
-  maxTokens: number;
-  reasoningHeadroom: number;
   responseFormat: ResponseFormatMode;
 }
 
@@ -272,8 +270,6 @@ function resolveFromSlot(store: HarnessStore, slot: SlotBinding | null): Resolve
     allowEmptyKey: prov.allowEmptyKey,
     model: slot.model,
     temperature: prov.extra.temperature !== undefined ? prov.extra.temperature : config.ai.temperature,
-    maxTokens: prov.extra.maxTokens ?? config.ai.maxTokens,
-    reasoningHeadroom: prov.extra.reasoningHeadroom ?? config.ai.reasoningHeadroom,
     responseFormat: prov.extra.responseFormat ?? config.ai.responseFormat,
   };
 }
@@ -321,8 +317,6 @@ export function resolveModelEndpoint(role: ModelRole = 'default', store: Harness
       allowEmptyKey: false,
       model: config.ai.model,
       temperature: config.ai.temperature,
-      maxTokens: config.ai.maxTokens,
-      reasoningHeadroom: config.ai.reasoningHeadroom,
       responseFormat: config.ai.responseFormat,
     };
   }
@@ -511,7 +505,6 @@ export async function probeModelEndpoint(opts: {
       body: JSON.stringify({
         model,
         messages: [{ role: 'user', content: '请只回复 OK 两个字母' }],
-        max_tokens: 32,
       }),
       signal: AbortSignal.timeout(15_000),
     });

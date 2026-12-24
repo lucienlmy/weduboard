@@ -483,6 +483,33 @@ export const MIGRATIONS: readonly Migration[] = [
       ALTER TABLE ai_token_usage ADD COLUMN cached_input_tokens INTEGER NOT NULL DEFAULT 0;
     `,
   },
+  {
+    version: 18,
+    name: '互动课件版本与可恢复生成任务',
+    up: `
+      CREATE TABLE creation_versions (
+        id TEXT PRIMARY KEY, work TEXT NOT NULL, parent TEXT,
+        title TEXT NOT NULL, prompt TEXT NOT NULL, html TEXT NOT NULL,
+        created INTEGER NOT NULL, digest TEXT NOT NULL, mode TEXT NOT NULL
+      );
+      CREATE INDEX creation_digest ON creation_versions(digest);
+      CREATE INDEX creation_history ON creation_versions(work, created DESC);
+      CREATE TABLE creation_jobs (
+        id TEXT PRIMARY KEY, owner TEXT NOT NULL, status TEXT NOT NULL,
+        input_json TEXT NOT NULL, result TEXT, error TEXT, updated INTEGER NOT NULL
+      );
+      CREATE INDEX creation_recent ON creation_jobs(owner, updated DESC);
+      CREATE TABLE creation_events (
+        seq INTEGER PRIMARY KEY, job TEXT NOT NULL REFERENCES creation_jobs(id) ON DELETE CASCADE,
+        phase TEXT NOT NULL, created INTEGER NOT NULL
+      );
+      CREATE INDEX creation_replay ON creation_events(job,seq);
+      CREATE TRIGGER creation_status AFTER UPDATE OF status ON creation_jobs
+      WHEN NEW.status != OLD.status BEGIN
+        INSERT INTO creation_events(job,phase,created) VALUES (NEW.id, NEW.status, NEW.updated);
+      END;
+    `,
+  },
 ];
 
 /** 题目内容指纹（去空白/全角标点与题号前缀后取 SHA-256 前 32 位），用于批量导入去重。 */

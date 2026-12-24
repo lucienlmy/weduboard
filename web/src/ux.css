@@ -335,6 +335,9 @@ button.badge.paper-badge { cursor: pointer; }
 .prov-link.is-hot polygon { fill: var(--prov); }
 .prov-link.lvl-2.is-hot path { stroke: var(--prov-2); }
 .prov-link.lvl-2.is-hot polygon { fill: var(--prov-2); }
+.prov-link.is-lesson { color: #11998b; fill: white; }
+.prov-link.is-lesson.is-hot { color: #006d61; }
+.prov-link.is-lesson path, .prov-link.is-lesson circle[stroke-width] { stroke: currentColor; }
 .prov-link.is-dim { opacity: 0.18; }
 .prov-port { fill: #fff; stroke: var(--prov); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
 .prov-link.is-draft path { stroke: rgba(109, 91, 208, 0.6); }

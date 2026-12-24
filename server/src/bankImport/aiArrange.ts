@@ -136,7 +136,6 @@ export const defaultBankAiExtractor: BankAiExtractor = {
       userText: bankTextArrangeUserText(input),
       schema: bankTextArrangeOutputSchema,
       schemaName: 'bank_text_arrange',
-      maxTokens: 6000,
     });
     const validFigSet = new Set(input.availableFigureRefs);
     return out.items.map((it) => {

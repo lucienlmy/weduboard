@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import type { QuestionCard } from './types';
+import { openStudio } from '../creation/api';
 import { MathText } from '../ui/MathText';
 import { Icon } from '../ui/icons';
 import { store } from '../board/store';
@@ -414,6 +415,13 @@ export const QuestionCardView = memo(function QuestionCardView({
               我已核对答案
             </label>
             <span className="spacer" />
+            {!card.demo && !card.tutorial && (
+              <button className="qcard-lesson" disabled={busy} title="用本题制作互动解题课件"
+                onClick={() => openStudio(`第 ${index + 1} 题 · ${q.knowledgePoints?.[0] || q.type}\n先让学生尝试，再分步讲解解题思路，加入可操作的演示和易错点提示。`, undefined, undefined,
+                  { id: card.id, question: q, reviewed: card.reviewed, number: index + 1 })}>
+                <Icon name="present" size={15} />生成课件
+              </button>
+            )}
             {busy && <span className="spinner" title="正在换一道…" />}
             <button className={`icon-btn ${mode === 'shown' ? 'is-on' : ''}`} title={mode === 'shown' ? '收起答案' : '展开答案'} aria-pressed={mode === 'shown'} onClick={() => setDeskOpen(mode !== 'shown')}>
               <Icon name="eye" size={16} />

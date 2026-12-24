@@ -1,3 +1,4 @@
+import { importLessons } from '../creation/api';
 import { SUBJECT_IDS, SUBJECTS, subjectOf } from '../subjects/subjects';
 import { useEffect, useRef, useState } from 'react';
 import { db, type BoardSummary } from '../persistence/storage';
@@ -130,9 +131,10 @@ export function Menu({ onClose, penOnly, onPenOnly, showLinks, onShowLinks, expo
     try {
       const raw = JSON.parse(await f.text()) as Record<string, unknown>;
       // 备份中的插图（data URL）先写入本机资源库，再写板书；assets 字段不进入板书记录
-      const { assets, ...boardRaw } = raw ?? {};
+      const { assets, lessons, ...boardRaw } = raw ?? {};
       const skipped = await importBackupAssets(assets);
       const b = normalizeBoard(boardRaw);
+      await importLessons(b, lessons);
       const copy = { ...b, id: uid('b_'), title: `${b.title}（导入）`, updatedAt: Date.now() };
       await db.putBoard(copy);
       await switchToBoard(copy.id);
@@ -331,7 +333,7 @@ export function Menu({ onClose, penOnly, onPenOnly, showLinks, onShowLinks, expo
           教学进度与超纲护栏…<small>设置教材章节边界与严禁超纲解法，Verifier 自动拦截修题</small>
         </button>
         <Switch checked={penOnly} onChange={onPenOnly} label="仅笔书写" hint="手指只用于平移和缩放（检测到触控笔后自动开启）" />
-        <Switch checked={showLinks} onChange={onShowLinks} label="显示题卡与来源板书的连线" />
+        <Switch checked={showLinks} onChange={onShowLinks} label="显示题卡与板书、课件的连线" />
         <Switch checked={u.showAnswers} onChange={ui.setShowAnswers} label="备课时题卡默认展开答案" hint="默认折叠：避免不开投屏直接在一体机上讲题时学生看到答案。投屏时答案永远不直接显示（只能揭示已核对题或按住查看）" />
         <Switch checked={reviewRec} onChange={(v) => (prefs.setReviewRecognition(v), setReviewRec(v))} label="识别后先停下来核对" hint="默认：识别没有不确定项时直接生成；打开后每次都先在画布上核对再继续" />
         <button

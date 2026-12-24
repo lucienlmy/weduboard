@@ -1,3 +1,4 @@
+import { drawCover } from '../creation/cover';
 import { getStroke } from 'perfect-freehand';
 import type { BoardElement, Highlight, ImageEl, ShapeEl, StrokeEl, TextEl, Vec } from './types';
 import { getImageSource } from '../images/assets';
@@ -5,6 +6,8 @@ import { TEXT_FONT_FAMILY, TEXT_LINE_HEIGHT, bboxIntersects, elementBBox } from 
 import type { BBox } from './types';
 
 export interface DrawOptions {
+  activeCreations?: ReadonlySet<string>;
+  creationTitles?: ReadonlyMap<string, string>;
   /** 统一线宽渲染（用于 AI 快照）：忽略压感与笔宽，线宽为该值（世界坐标）。 */
   uniformWidth?: number;
   /** 统一渲染为黑色（用于 AI 快照，降低颜色干扰） */
@@ -149,6 +152,15 @@ function drawImageEl(ctx: CanvasRenderingContext2D, el: ImageEl) {
 
 export function drawElement(ctx: CanvasRenderingContext2D, el: BoardElement, opts: DrawOptions = {}, live = false) {
   switch (el.kind) {
+    case 'creation': {
+      if (![el.x,el.y,el.w,el.h].every(Number.isFinite) || el.w <= 0 || el.h <= 0) return;
+      if (opts.activeCreations?.has(el.id)) {
+        ctx.clearRect(el.x, el.y, el.w, el.h);
+        return;
+      }
+      drawCover(ctx, el, opts.monochrome ? undefined : el.title || opts.creationTitles?.get(el.versionId), !opts.monochrome);
+      return;
+    }
     case 'image':
       drawImageEl(ctx, el);
       return;

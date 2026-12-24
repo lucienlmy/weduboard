@@ -6,7 +6,7 @@ import type { BoardElement, Vec } from './types';
 import { uid } from '../lib/id';
 import { CLIP_MARK, bboxOf, cloneElements, pasteOffset, reorderElements } from './arrange';
 
-const PREFIX: Record<BoardElement['kind'], string> = { stroke: 's_', line: 'sh_', arrow: 'sh_', rect: 'sh_', ellipse: 'sh_', text: 't_', image: 'im_' };
+const PREFIX: Record<BoardElement['kind'], string> = { stroke: 's_', line: 'sh_', arrow: 'sh_', rect: 'sh_', ellipse: 'sh_', text: 't_', image: 'im_', creation: 'demo_' };
 
 let clip: { els: BoardElement[]; token: string; pasted: number } | null = null;
 

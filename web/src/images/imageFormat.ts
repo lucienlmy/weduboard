@@ -156,7 +156,7 @@ export function assetIdsOf(elements: readonly unknown[]): string[] {
   const out = new Set<string>();
   for (const e of elements) {
     const el = e as { kind?: unknown; assetId?: unknown } | null;
-    if (el && el.kind === 'image' && typeof el.assetId === 'string' && el.assetId) out.add(el.assetId);
+    if (el && (el.kind === 'image' || el.kind === 'creation') && typeof el.assetId === 'string' && el.assetId) out.add(el.assetId);
   }
   return [...out];
 }

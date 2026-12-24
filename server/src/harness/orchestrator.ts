@@ -214,7 +214,6 @@ ${assembleTeachingContextBlock(teachingCtx)}
     userText: `<workspace_context>\n${JSON.stringify(workspaceBrief)}\n</workspace_context>\n只输出 JSON。`,
     schema: planSchema,
     schemaName: 'orchestrate_plan',
-    maxTokens: 2000,
   });
 
   const mode = skill?.preferredMode && !/组卷|小测|试卷/.test(req.goal) ? skill.preferredMode : plan.mode;

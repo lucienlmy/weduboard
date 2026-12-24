@@ -1,3 +1,5 @@
+import { Studio } from './creation/Studio';
+import { openStudio } from './creation/api';
 import { BackupDialog } from './ui/BackupDialog';
 import { SUBJECTS, type SubjectId } from './subjects/subjects';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -737,7 +739,7 @@ export function App() {
   const selIds = useMemo(() => [...selection], [selection]);
   const selSession = selection.size ? sessionFor(selIds) : null;
   const showQuick =
-    !!selBox &&
+    !!selBox && !(selIds.length === 1 && store.getElement(selIds[0])?.kind === 'creation') &&
     (!onTutorialBoard || exampleSelected(writingIds(store.board), selection)) &&
     !isEmptyBBox(selBox) &&
     selectionBarVisible({ hasSelection: true, readOnly: saveState.kind === 'loading' }) &&
@@ -788,7 +790,7 @@ export function App() {
 
   return (
     <div className={`app ${present ? 'is-present' : ''} ${tourActive ? 'is-touring' : ''} env-${env}`}>
-      <CanvasView options={options} onPenDetected={onPenDetected} onTextRequest={onTextRequest} interactionRef={interactionRef} onCanvasMenu={(x, y, hit, rect) => openCanvasMenu(x, y, hit, rect)} />
+      <CanvasView present={present} onInk={() => setTool('pen')} options={options} onPenDetected={onPenDetected} onTextRequest={onTextRequest} interactionRef={interactionRef} onCanvasMenu={(x, y, hit, rect) => openCanvasMenu(x, y, hit, rect)} />
 
       <CardLayer env={env} showLinks={showLinks} aiReady={onTutorialBoard ? { ok: true } : aiReady} interactionRef={interactionRef} onEdit={openEdit} onTree={openTree} />
 
@@ -825,7 +827,7 @@ export function App() {
       )}
       {u.branchPop && !u.examOpen && <BranchPop cardId={u.branchPop} aiReady={aiReady} notify={notify} big={env !== 'desk'} />}
 
-      {!setupSkipped && !present && !projector && !tourActive && !store.board.tutorial &&
+      {!setupSkipped && !present && !store.board.elements.some(e => e.kind === 'creation') && !projector && !tourActive && !store.board.tutorial &&
         !u.examOpen && !u.settingsTab && !settingsOpen && !menuOpen && aiReady.kind === 'config' && (
           <section className="board-ai-setup" aria-label="配置 AI">
             <div className="board-ai-symbol"><Icon name="spark" size={26} /></div>
@@ -921,6 +923,7 @@ export function App() {
         bankImportStatus={tourActive ? 'idle' : bankImportStatus}
         bankImportPct={bankImportPct}
         bankImportTitle={tourActive ? undefined : bankImportTitle}
+        onCreation={!tourActive && !onTutorialBoard && !present ? () => openStudio() : undefined}
         onKnowledge={() => {
           if (tourActive) openLesson('knowledge');
           else ui.setKnowledgeOpen(!u.knowledgeOpen);
@@ -1042,6 +1045,7 @@ export function App() {
         />
       )}
       <div className="bg-status-dock">
+        {!present && !onTutorialBoard && <Studio select={() => setTool('select')} />}
         <BankImportPill hidden={present || onTutorialBoard} />
         <BackgroundRunPill hidden={present || onTutorialBoard} />
       </div>

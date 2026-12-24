@@ -2462,6 +2462,8 @@ export class Repo {
   clearAll() {
     this.tx(() => {
       for (const t of [
+        'creation_jobs',
+        'creation_versions',
         'bank_import_items',
         'bank_import_jobs',
         'harness_runs',

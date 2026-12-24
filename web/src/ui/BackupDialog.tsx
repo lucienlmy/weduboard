@@ -7,7 +7,7 @@ import { flush, syncStatus } from '../persistence/storage';
 
 type Counts = Record<string, number>;
 function summary(c: Counts) {
-  return `${c.boards} 块板书、${c.papers} 份试卷、${c.bank_questions} 道题、${c.knowledge_library} 个知识点、${c.assets} 张图片`;
+  return `${c.boards} 块板书、${c.papers} 份试卷、${c.bank_questions} 道题、${c.knowledge_library} 个知识点、${c.assets} 张图片、${c.creation_versions ?? 0} 个课件版本`;
 }
 
 export function BackupDialog({ onClose, saveFailed }: { onClose: () => void; saveFailed: boolean }) {
@@ -78,6 +78,7 @@ export function BackupDialog({ onClose, saveFailed }: { onClose: () => void; sav
         if (!Array.isArray(payload.tables[key])) throw new Error();
         counts[key] = payload.tables[key].length;
       }
+      counts.creation_versions = payload.tables.creation_versions?.length ?? 0;
       setPreview({ file, text: summary(counts) });
     } catch {
       throw new Error('无法识别备份。请选择“导出全部数据”生成的文件。单份板书请从“更多”中导入。');
@@ -106,7 +107,7 @@ export function BackupDialog({ onClose, saveFailed }: { onClose: () => void; sav
       </> : <>
         <p><strong>旧电脑</strong>　导出全部数据，把备份文件复制到 U 盘或新电脑。</p>
         <p><strong>新电脑</strong>　在这里点“导入数据”，选择备份文件，核对后确认。</p>
-        <p>包含板书及历史、试卷、题库、图片、知识点与图谱、教学护栏和自定义技能。备份未加密，请妥善保管。模型和 API 密钥需在新电脑上重新配置。</p>
+        <p>包含板书及历史、互动课件与版本、试卷、题库、图片、知识点与图谱、教学护栏和自定义技能。备份未加密，请妥善保管。模型和 API 密钥需在新电脑上重新配置。</p>
       </>)}
       <p role="status" className={error ? 'danger' : ''}>{busy || error || message}</p>
       <input hidden ref={picker} type="file" accept=".json,application/json" onChange={e => {

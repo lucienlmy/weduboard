@@ -47,3 +47,4 @@ Thumbs.db
 *.p12
 *.p8
 *.certSigningRequest
+*.sqlite.lessons/

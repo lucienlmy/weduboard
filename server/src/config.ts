@@ -38,7 +38,6 @@ export function parseTemperature(raw: string | undefined): number | null {
   return Number.isFinite(n) && n >= 0 && n <= 2 ? n : 0.4;
 }
 
-const mtp = str('WEDUBOARD_AI_MAX_TOKENS_PARAM', 'max_tokens');
 const modelTimeoutMs = int('WEDUBOARD_MODEL_TIMEOUT_MS', 300_000, 5_000);
 
 export const config = {
@@ -49,16 +48,6 @@ export const config = {
     apiKey: str('WEDUBOARD_AI_API_KEY'),
     model: str('WEDUBOARD_AI_MODEL'),
     responseFormat: (['json_schema', 'json_object', 'none'].includes(rf) ? rf : 'json_object') as ResponseFormatMode,
-    /** 单次调用的默认输出上限（推理模型的思考也算在内） */
-    maxTokens: int('WEDUBOARD_AI_MAX_TOKENS', 8000, 256),
-    /** 每次调用的下限：代码里给的较小上限（如自检 1500）会被抬到这个值 */
-    minTokens: int('WEDUBOARD_AI_MIN_TOKENS', 2000, 0),
-    /** 推理余量：每次调用在上限之上再加这么多（推理模型建议 8000–16000；普通模型 0） */
-    reasoningHeadroom: int('WEDUBOARD_AI_REASONING_HEADROOM', 0, 0),
-    /** 截断时放大重试的天花板 */
-    maxTokensCap: int('WEDUBOARD_AI_MAX_TOKENS_CAP', 32_000, 512),
-    /** max_tokens（默认）/ max_completion_tokens（OpenAI o 系列等）/ none（不发送） */
-    maxTokensParam: (['max_tokens', 'max_completion_tokens', 'none'].includes(mtp) ? mtp : 'max_tokens') as 'max_tokens' | 'max_completion_tokens' | 'none',
     /** null = 不发送 temperature */
     temperature: parseTemperature(process.env.WEDUBOARD_AI_TEMPERATURE),
     selfCheck: bool('WEDUBOARD_AI_SELF_CHECK', true),
@@ -114,7 +103,6 @@ export function aiConfigWarnings(): string[] {
     w.push(`WEDUBOARD_JOB_TIMEOUT_MS（${config.ai.jobTimeoutMs}）小于两次模型调用所需（${2 * config.ai.modelTimeoutMs + 30_000}），已按后者执行`);
   if (!config.ai.stream && config.ai.modelTimeoutMs > 290_000)
     w.push('非流式模式下 Node 内置 fetch 等待首包最多约 300 秒，WEDUBOARD_MODEL_TIMEOUT_MS 超过这个值可能不起作用；慢模型请用流式（WEDUBOARD_AI_STREAM=true）');
-  if (config.ai.maxTokens + config.ai.reasoningHeadroom > config.ai.maxTokensCap) w.push('WEDUBOARD_AI_MAX_TOKENS + WEDUBOARD_AI_REASONING_HEADROOM 超过 WEDUBOARD_AI_MAX_TOKENS_CAP，按上限截断');
   return w;
 }
 

@@ -4,8 +4,6 @@ import type { Question } from '../ai/types';
 
 export interface ProviderExtra {
   temperature?: number | null;
-  maxTokens?: number;
-  reasoningHeadroom?: number;
   responseFormat?: 'json_schema' | 'json_object' | 'none';
 }
 

@@ -325,7 +325,7 @@ export function friendlyHint(code: string): string {
       return '这不是你取消的，是模型网关中断了请求。可以重试；经常出现时请管理员调大网关超时或换用更快的模型。';
     case 'MODEL_OUTPUT_TRUNCATED':
     case 'MODEL_EMPTY_OUTPUT':
-      return '模型的输出上限不够（推理模型的思考也计入）：可以重试，或请管理员调大 WEDUBOARD_AI_MAX_TOKENS / WEDUBOARD_AI_REASONING_HEADROOM。';
+      return '可以重试、缩短单次任务，或在模型服务端检查输出额度。';
     default:
       return '';
   }

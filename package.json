@@ -33,9 +33,15 @@
     "check:llm": "tsx scripts/check-llm.mts",
     "check:tabs": "tsx scripts/check-tabs.mts",
     "check:harness": "tsx scripts/check-harness.mts",
-    "check:kg": "tsx scripts/check-knowledge-graph.mts"
+    "check:kg": "tsx scripts/check-knowledge-graph.mts",
+    "check:creation": "tsx scripts/check-creation.mts",
+    "check:embed": "tsx scripts/check-embed.mts",
+    "check:edulab": "node scripts/check-edulab.mjs"
   },
   "engines": {
     "node": ">=22.13"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1"
   }
 }

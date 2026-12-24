@@ -1,6 +1,6 @@
 // 模型调用适配器（server/src/llm.ts）的验证：本机起一个假的 OpenAI 兼容服务，不调用任何真实模型、不联网。
 // 覆盖：流式解析（分段数组、思考增量、<think>）、空闲超时与重试、首字慢但在限度内成功、499/5xx/Retry-After 重试、
-// 我们自己取消时不重试且上游连接被关闭、finish_reason = length 放大重试与截断提示、空输出、400 参数回退并记住、
+// 我们自己取消时不重试且上游连接被关闭、finish_reason = length 重试与截断提示、空输出、400 参数回退并记住、
 // 非流式与「网关忽略 stream」、网络中断重试。用法：npm run check:llm
 import assert from 'node:assert/strict';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -15,8 +15,13 @@ const { config, parseTemperature, aiRouteTimeoutMs } = await import(srv('config.
 const L = await import(srv('llm.ts'));
 
 // ---------------- 假服务 ----------------
-type Body = Record<string, unknown> & { model: string; stream?: boolean; max_tokens?: number; temperature?: number };
+type Body = Record<string, unknown> & { model: string; stream?: boolean; temperature?: number };
 const seen: { model: string; body: Body; closedEarly: boolean }[] = [];
+function assertProviderBudget(body: Body) {
+  for (const key of ['max_tokens', 'max_completion_tokens', 'max_output_tokens']) {
+    assert.ok(!(key in body), body.model + ' 不应设置 ' + key);
+  }
+}
 const count = new Map<string, number>();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const sse = (res: ServerResponse) => {
@@ -156,9 +161,6 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     case 'reject-response-format':
       if (body.response_format) return json(res, 400, { error: { message: 'response_format json_object is not supported' } });
       return ok({ a: 13 });
-    case 'reject-max-tokens':
-      if (body.max_tokens !== undefined) return json(res, 400, { error: { message: "Unsupported parameter: 'max_tokens'. Use 'max_completion_tokens' instead." } });
-      return ok({ a: 14 });
     case 'reject-stream':
       if (body.stream) return json(res, 400, { error: { message: 'stream mode is not supported for this model' } });
       return ok({ a: 15 });
@@ -201,21 +203,16 @@ Object.assign(config.ai, {
   streamUsage: true,
   responseFormat: 'json_object',
   temperature: 0.4,
-  maxTokensParam: 'max_tokens',
   modelTimeoutMs: 3000,
   idleTimeoutMs: 500,
   retries: 2,
   retryBaseMs: 10,
-  maxTokens: 1000,
-  minTokens: 500,
-  reasoningHeadroom: 0,
-  maxTokensCap: 8000,
 });
 Object.assign(config.limits, { modelCallsPerCodeDaily: 1e6, modelCallsGlobalDaily: 1e6, tokensGlobalDaily: 1e9, requestsPerMinute: 1e6 });
 const schema = z.object({ a: z.number() }).passthrough();
-const call = (model: string, signal = new AbortController().signal, maxTokens?: number) => {
+const call = (model: string, signal = new AbortController().signal) => {
   config.ai.model = model;
-  return L.chatJson({ identity: 'check-llm', signal }, { system: 's', userText: 'u', schema, schemaName: 't', maxTokens });
+  return L.chatJson({ identity: 'check-llm', signal }, { system: 's', userText: 'u', schema, schemaName: 't' });
 };
 const fails = async (p: Promise<unknown>) => {
   try {
@@ -238,6 +235,7 @@ try {
     try {
       config.ai.baseUrl = baseUrl;
       globalThis.fetch = async (_url, init) => {
+        assertProviderBudget(JSON.parse(String(init?.body)));
         const headers = new Headers(init?.headers);
         sessions.push(headers.get('x-opencode-session'));
         if (sessions.length === 5) {
@@ -304,7 +302,6 @@ try {
     const b = reqs('stream-basic')[0].body;
     assert.equal(b.stream, true);
     assert.deepEqual(b.stream_options, { include_usage: true });
-    assert.equal(b.max_tokens, 1000);
     assert.deepEqual(b.response_format, { type: 'json_object' });
     assert.deepEqual(await call('think-inline'), { a: 3 }, '正文里的 <think>…</think> 被去掉');
     assert.equal(L.contentText([{ type: 'thinking', thinking: 'x' }, { type: 'text', text: 'A' }, 'B', { text: 'C' }, { type: 'image_url' }]), 'ABC');
@@ -395,27 +392,19 @@ try {
 
   // ====================== 截断与空输出 ======================
   {
-    assert.deepEqual(await call('length-once', undefined, 600), { a: 8 });
-    const lr = reqs('length-once');
-    assert.equal(lr.length, 2);
-    assert.equal(lr[1].body.max_tokens, (lr[0].body.max_tokens as number) * 2, '截断 → 放大 max_tokens 重试');
+    assert.deepEqual(await call('length-once'), { a: 8 });
+    assert.equal(reqs('length-once').length, 2);
     assert.deepEqual(await call('length-ok'), { a: 9 }, 'finish_reason = length 但 JSON 已完整：照用');
     assert.equal(reqs('length-ok').length, 1);
     const e = await fails(call('length-always'));
     assert.equal(e.code, 'MODEL_OUTPUT_TRUNCATED');
-    assert.match(e.message, /WEDUBOARD_AI_MAX_TOKENS/);
+    assert.equal(reqs('length-always').length, 2);
+    assert.match(e.message, /服务商/);
     assert.match(e.message, /思考/);
     assert.deepEqual(await call('empty-once'), { a: 10 });
     assert.equal(reqs('empty-once').length, 2);
     assert.equal((await fails(call('empty-always'))).code, 'MODEL_EMPTY_OUTPUT');
-    // 上限：下限抬高、思考余量、天花板
-    assert.equal(L.effectiveMaxTokens(100), 500, '小于下限 → 抬到 WEDUBOARD_AI_MIN_TOKENS');
-    assert.equal(L.effectiveMaxTokens(undefined), 1000);
-    config.ai.reasoningHeadroom = 4000;
-    assert.equal(L.effectiveMaxTokens(1500), 5500, '加思考余量');
-    assert.equal(L.effectiveMaxTokens(6000), 8000, '不超过天花板');
-    config.ai.reasoningHeadroom = 0;
-    ok('输出上限：finish_reason = length 时 JSON 完整照用、否则放大一次重试、仍截断给出明确提示（含思考占用）；空输出重试一次再报错；下限、思考余量与天花板');
+    ok('截断时接受完整 JSON，残缺时重试一次，仍截断则提示服务商限制。空输出重试一次再报错');
   }
 
   // ====================== 400 参数回退 ======================
@@ -435,10 +424,6 @@ try {
       assert.ok(!(field in seen.at(-1)!.body), '之后的调用不再发送');
     }
     L.resetLlmCompat();
-    await call('reject-max-tokens');
-    const mt = reqs('reject-max-tokens');
-    assert.ok(mt[1].body.max_completion_tokens === mt[0].body.max_tokens && !('max_tokens' in mt[1].body), 'max_tokens → max_completion_tokens');
-    L.resetLlmCompat();
     assert.deepEqual(await call('reject-stream'), { a: 15 });
     assert.equal(reqs('reject-stream')[1].body.stream, undefined, '不支持流式 → 改非流式');
     assert.equal(L.llmCompat().stream, false);
@@ -456,7 +441,7 @@ try {
     config.ai.temperature = 0.4;
     L.resetLlmCompat();
     assert.equal(L.rejectedParam('something else', { temperature: 1 }), null);
-    ok('参数回退：上游 400 拒绝 temperature / stream_options / response_format / max_tokens / stream 时去掉或换写法立即重试并记住；WEDUBOARD_AI_TEMPERATURE=none 不发送（0 仍合法）');
+    ok('参数回退：上游 400 拒绝 temperature / stream_options / response_format / stream 时去掉后立即重试并记住；WEDUBOARD_AI_TEMPERATURE=none 不发送（0 仍合法）');
   }
 
   // ====================== 非流式 ======================
@@ -496,6 +481,8 @@ try {
     }
     ok('时长一致：路由 / 任务上限不短于两次模型调用；各 AI 路由不再硬编码更短的上限；前端 AI 请求不设自己的超时');
   }
+  for (const { body } of seen) assertProviderBudget(body);
+  ok('连接测试、流式、非流式、参数回退、JSON 修复和重试均由模型服务决定输出长度');
 } finally {
   server.closeAllConnections();
   server.close();

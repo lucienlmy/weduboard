@@ -8,8 +8,6 @@ export type ModelRole = 'default' | 'vision' | 'reasoning' | 'fast' | 'image';
 
 export interface ProviderExtra {
   temperature?: number | null;
-  maxTokens?: number;
-  reasoningHeadroom?: number;
   responseFormat?: ResponseFormatMode;
 }
 

@@ -57,6 +57,7 @@ interface Props {
   bankImportStatus?: 'idle' | 'running' | 'paused' | 'done' | 'failed';
   bankImportPct?: number;
   bankImportTitle?: string;
+  onCreation?: () => void;
   onKnowledge?: () => void;
   knowledgeActive?: boolean;
   onInsertImage: () => void;
@@ -228,6 +229,7 @@ export function Toolbar(p: Props) {
               )}
             </button>
           )}
+          {p.onCreation && <button className="tb-btn tb-labeled" title="制作互动课件，打开课件库" aria-label="AI 创作" onClick={p.onCreation}><Icon name="spark" size={15}/><span>AI 创作</span></button>}
           {p.onKnowledge && (
             <button
               className={`tb-btn tb-labeled ${p.knowledgeActive ? 'is-active' : ''}`}

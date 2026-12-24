@@ -1,4 +1,4 @@
-import type { BBox, BoardElement, ImageEl, ShapeEl, TextEl, Vec } from './types';
+import type { BBox, BoardElement, ResizableEl, ShapeEl, TextEl, Vec } from './types';
 
 export const TEXT_FONT_FAMILY =
   '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif';
@@ -73,6 +73,7 @@ export function elementBBox(el: BoardElement): BBox {
       break;
     }
     case 'text':
+    case 'creation':
     case 'image':
       b = { minX: el.x, minY: el.y, maxX: el.x + el.w, maxY: el.y + el.h };
       break;
@@ -145,6 +146,7 @@ export function samplePoints(el: BoardElement): Vec[] {
       return out;
     }
     case 'text':
+    case 'creation':
     case 'image':
       return [
         { x: el.x, y: el.y },
@@ -177,6 +179,7 @@ export function hitTestElement(el: BoardElement, p: Vec, tol: number): boolean {
       return distToPolyline(p, pts) <= tol + el.size / 2;
     }
     case 'text':
+    case 'creation':
     case 'image':
       return true; // 已在包围盒内
     case 'rect':
@@ -215,6 +218,7 @@ export function translateElement<T extends BoardElement>(el: T, dx: number, dy: 
     case 'stroke':
       return { ...el, points: el.points.map(([x, y, p]) => [x + dx, y + dy, p]) } as T;
     case 'text':
+    case 'creation':
     case 'image':
       return { ...el, x: el.x + dx, y: el.y + dy } as T;
     default: {
@@ -258,7 +262,7 @@ export function cornerPoint(b: { x: number; y: number; w: number; h: number }, c
  * 拖动角点等比缩放：对角固定不动，按指针相对对角的位移取较大比例。
  * minSide 为世界坐标下的最短边（防止缩成一个点）。纯函数，可在 Node 下验证。
  */
-export function resizeImageFromCorner(el: ImageEl, corner: Corner, p: Vec, minSide: number): ImageEl {
+export function resizeImageFromCorner<T extends ResizableEl>(el: T, corner: Corner, p: Vec, minSide: number): T {
   const opp: Corner = `${corner[0] === 'n' ? 's' : 'n'}${corner[1] === 'w' ? 'e' : 'w'}` as Corner;
   const a = cornerPoint(el, opp);
   const sx = corner[1] === 'e' ? 1 : -1;

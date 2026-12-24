@@ -1,3 +1,4 @@
+import { openStudio } from '../creation/api';
 // Obsidian 风格交互式 AI 知识图谱工作台：
 // - 高 DPI HTML5 Canvas 2D + 实时力导向物理引擎（每帧完整重绘，彻底无缩放残影）；
 // - 星体节点按连接度/题数自适应大小，同专题自然聚成星云星团，悬停 1-hop 星链点亮、远缩平滑淡出次要标签；
@@ -1843,6 +1844,7 @@ export function KnowledgeGraphModal({ aiReady, notify }: Props) {
                     >
                       <Icon name="spark" size={13} /> 按此出题
                     </button>
+                    <button type="button" className="btn-primary btn-sm" onClick={()=>openStudio(selectedNode.point)}>生成演示</button>
                     {selectedNodeRelations.prereqPoints.length > 0 && (
                       <button
                         type="button"

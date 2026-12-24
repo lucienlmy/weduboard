@@ -23,9 +23,10 @@
   - content 是字符串或分段数组时都能处理：拼接 text / output_text 段，丢掉 thinking / reasoning 段。
   - 正文里的 `<think>…</think>` 去掉。
   - `reasoning_content` / `reasoning` 只用来判断「模型在思考」。
-- **输出上限**：
-  - 默认 `WEDUBOARD_AI_MAX_TOKENS=8000`。每次调用至少 `WEDUBOARD_AI_MIN_TOKENS`（2000），再加 `WEDUBOARD_AI_REASONING_HEADROOM`（默认 0，推理模型建议 8000–16000），不超过 `WEDUBOARD_AI_MAX_TOKENS_CAP`（32000）。
-  - finish_reason = length 时：JSON 已经完整就照用；否则把上限翻倍重试一次；仍截断时报 `MODEL_OUTPUT_TRUNCATED`，并说明思考也计入上限。
+- **输出长度**
+  - 所有模型调用（含课件、出题、自检、知识图谱和连接测试）及重试均省略 `max_tokens` 和 `max_completion_tokens`，使用服务商的默认额度。服务商仍可能限制输出长度或将思考计入额度。
+  - 旧版的 `WEDUBOARD_AI_MAX_TOKENS`、`WEDUBOARD_AI_MIN_TOKENS`、`WEDUBOARD_AI_MAX_TOKENS_CAP`、`WEDUBOARD_AI_MAX_TOKENS_PARAM`、`WEDUBOARD_AI_REASONING_HEADROOM` 和供应商思考余量设置不再生效。每日用量配额和超时仍有效。
+  - 收到 `finish_reason = length` 时，完整 JSON 继续校验，残缺 JSON 重试一次。若再次截断则报 `MODEL_OUTPUT_TRUNCATED`。
   - 正文为空时重试一次，仍为空报 `MODEL_EMPTY_OUTPUT`。
 - **重试**：
   - 会重试的情况：上游 408 / 425 / 429 / 499 / 5xx，「canceled」类消息，连接重置，流在完成前中断，流里的 error 事件，以及空闲超时。
@@ -33,8 +34,8 @@
   - 总时长超时不重试，因为重试只会更久。
 - **我们自己取消时绝不重试**：用户取消、浏览器断开、任务到了总时长上限，这些都通过 `ctx.signal` 立即中止上游请求（连接关闭，不泄漏），错误码是 `JOB_CANCELLED`。上游取消则是 `MODEL_UPSTREAM_CANCELED`，提示「这不是你取消的」，并建议开流式、调大网关超时或换更快的模型。
 - **参数兼容**：
-  - 上游 400 / 422 说不支持 `temperature`、`response_format`、`stream_options`、`stream`、`max_tokens` 时，去掉该参数（或改用 `max_completion_tokens`、非流式）立即重试，并在本进程内记住。
-  - 也可以直接配置：`WEDUBOARD_AI_TEMPERATURE=none`，`WEDUBOARD_AI_MAX_TOKENS_PARAM=max_completion_tokens`。
+  - 上游 400 / 422 说不支持 `temperature`、`response_format`、`stream_options`、`stream` 时，去掉该参数立即重试，并在本进程内记住。
+  - 也可以直接配置：`WEDUBOARD_AI_TEMPERATURE=none`。
 - **路由 / 任务上限**：`aiRouteTimeoutMs()` = max(`WEDUBOARD_JOB_TIMEOUT_MS`，2 × 单次上限 + 30 秒)。识别、生图、手绘转图、补全知识点和出题任务都按它执行，不会在模型还没超时前被路由砍断；配置偏小时启动日志会提示。
 - **前端**：AI 请求（出题 SSE、识别、生图）不设自己的超时；出题 SSE 每 15 秒有心跳。浏览器断开时服务端立即中止上游调用。
 - **反向代理**：前面有 nginx 等时，`proxy_read_timeout` 需不小于任务上限，并关闭缓冲（`proxy_buffering off`，出题流式事件才能及时到达）。
@@ -46,7 +47,6 @@ WEDUBOARD_AI_STREAM=true
 WEDUBOARD_MODEL_TIMEOUT_MS=600000
 WEDUBOARD_MODEL_IDLE_TIMEOUT_MS=180000
 WEDUBOARD_JOB_TIMEOUT_MS=1800000
-WEDUBOARD_AI_REASONING_HEADROOM=12000
 WEDUBOARD_AI_TEMPERATURE=none        # 模型只接受默认温度时
 WEDUBOARD_AI_SELF_CHECK=false        # 可选：出题调用次数减半
 ```

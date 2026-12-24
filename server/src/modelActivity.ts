@@ -25,7 +25,7 @@ export function subscribeModelActivity(identity: string, send: Listener) {
 }
 
 // 仅在内存中维护计数。并发时优先展示最近发起的调用，完成后回到仍在运行的调用。
-export function startModelActivity(identity: string, model: string, image = false) {
+export function startModelActivity(identity: string, model: string, image = false, onSpeed?: (speed: number | null, estimated: boolean) => void) {
   // 未启用体验码的单机工作台也显示本地知识图谱的后台任务。
   if (identity === 'auto-kg' && !authRequired()) identity = 'local-dev';
   const calls = active.get(identity) ?? new Set<Activity>();
@@ -46,6 +46,7 @@ export function startModelActivity(identity: string, model: string, image = fals
     const elapsed = performance.now() - start;
     state.speed = tokens > 0 && elapsed > 0 ? tokens * 1000 / elapsed : null;
     state.estimated = reported == null && state.speed != null;
+    onSpeed?.(state.speed, state.estimated);
   }
   publish();
   const timer = setInterval(() => {

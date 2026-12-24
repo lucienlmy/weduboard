@@ -1,3 +1,4 @@
+import { openStudio } from '../creation/api';
 // 独立知识点管理抽屉：支持「全局知识点库」与「当前白板知识点」双视图，
 // 支持手动新增/编辑/置顶/删除、教材目录一键导入、按知识点直接出题、本板定位题卡，以及 AI 识别与出题自动收录。
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -920,6 +921,7 @@ export function KnowledgeDrawer({ aiReady, notify }: Props) {
                           )}
                         </span>
                         <span className="spacer" />
+                        <button type="button" className="bank-act" onClick={()=>openStudio(it.point)}>演示</button>
                         <button type="button" className="bank-act is-ai" disabled={!aiReady.ok} title={aiReady.ok ? '按此知识点直接出题' : aiReady.reason} onClick={() => composeWithPoints([it.point])}>
                           <Icon name="spark" size={13} /> 出题
                         </button>
@@ -1034,6 +1036,7 @@ export function KnowledgeDrawer({ aiReady, notify }: Props) {
                         </span>
                       )}
                       <span className="spacer" />
+                      <button type="button" className="bank-act" onClick={()=>openStudio(it.point)}>演示</button>
                       <button type="button" className="bank-act is-ai" disabled={!aiReady.ok} title={aiReady.ok ? '按此知识点直接出题' : aiReady.reason} onClick={() => composeWithPoints([it.point])}>
                         <Icon name="spark" size={13} /> 出题
                       </button>

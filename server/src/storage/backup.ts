@@ -1,3 +1,4 @@
+import { version, checked } from '../creation/model.js';
 import { createHash } from 'node:crypto';
 import { ApiError } from '../errors.js';
 import { ID_RE, Repo, validBoard, validPaper } from './repo.js';
@@ -6,7 +7,7 @@ import { ID_RE, Repo, validBoard, validPaper } from './repo.js';
 const tables = [
   'assets', 'snapshots', 'boards', 'board_history', 'knowledge_points', 'board_knowledge_library',
   'papers', 'bank_questions', 'bank_question_kps', 'bank_question_tags',
-  'knowledge_library', 'knowledge_graph_nodes', 'knowledge_graph_edges', 'teaching_contexts', 'custom_skills',
+  'knowledge_library', 'knowledge_graph_nodes', 'knowledge_graph_edges', 'teaching_contexts', 'custom_skills', 'creation_versions',
 ] as const;
 type Table = typeof tables[number];
 type Row = Record<string, string | number | null>;
@@ -68,7 +69,7 @@ export function importData(repo: Repo, input: unknown) {
     const byName = repo.db.prepare('SELECT id, subject FROM knowledge_library WHERE subject=? AND norm_key=?');
     const latest = new Map<string, Row>();
     for (const table of tables) {
-      const rows = payload.tables[table];
+      const rows = table === 'creation_versions' && !Object.hasOwn(payload.tables, table) ? [] : payload.tables[table];
       if (!Array.isArray(rows)) invalid();
       added[table] = 0;
       // 表名、列名都来自本机。历史记录自增编号由目标库重新分配。
@@ -84,6 +85,13 @@ export function importData(repo: Repo, input: unknown) {
           if (c.type === 'INTEGER' ? !Number.isSafeInteger(v) : c.type === 'REAL' ? !Number.isFinite(v) : typeof v !== 'string') invalid();
         }
         validateJson(table, row);
+        if (table === 'creation_versions') {
+          const parsed = version.safeParse(row);
+          if (!parsed.success) invalid();
+          checked(parsed.data.html);
+          const old = repo.db.prepare('SELECT digest FROM creation_versions WHERE id=?').get(parsed.data.id);
+          if (old && old.digest !== parsed.data.digest) invalid();
+        }
         if (table === 'assets') {
           const data = Buffer.from(String(row.data), 'base64');
           if (data.length !== row.bytes || data.toString('base64') !== row.data) invalid();
@@ -120,6 +128,6 @@ export function importData(repo: Repo, input: unknown) {
       }
     }
     for (const [key, row] of latest) repo.setMeta(key, row.id);
-    return { added, skipped: tables.reduce((sum, table) => sum + payload.tables[table].length - added[table], 0) };
+    return { added, skipped: tables.reduce((sum, table) => sum + (payload.tables[table]?.length ?? 0) - added[table], 0) };
   });
 }

@@ -1,3 +1,4 @@
+import { Select } from '../../ui/controls';
 // 「AI 生图」：支持两种生图方式：
 // 1. 规则矢量图（默认）：模型输出结构化绘图描述（JSON），本机校验并精确渲染（适合几何、函数、坐标、电路）；
 // 2. 生图模型：调用已配置的专用图像生成模型直出高清插画（适合实验装置、实物情境、立体场景与多学科配图）。
@@ -304,10 +305,9 @@ export function AiFigurePanel({ card, parentFigures = [], target, aiReady, onAtt
           </label>
           {parentId && (parent ? <>
             {parentFigures.length > 1 && (
-              <select className="field" aria-label="选择父图" value={parentId} disabled={!!busy}
-                onChange={e => { setParentId(e.target.value); setError(null); setChecked(false); }}>
-                {parentFigures.map(c => <option key={c.ref.assetId} value={c.ref.assetId}>{c.label}</option>)}
-              </select>
+              <Select ariaLabel="选择父图" value={parentId} disabled={!!busy}
+                onChange={id => { setParentId(id); setError(null); setChecked(false); }}
+                options={parentFigures.map(c => ({ value: c.ref.assetId, label: c.label }))} />
             )}
             <FigureImage assetId={parentId} width={parent.ref.width} height={parent.ref.height} maxH={150} label={parent.label} />
             <p className="muted small">生成时将发送本题和{parentSpec ? '父图的绘图描述' : '所选父图'}，不发送手绘草图。请核对新图的数值和标注。</p>

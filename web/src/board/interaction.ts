@@ -18,7 +18,7 @@ import {
 } from './geometry';
 import { live } from './live';
 import type { BoardStore } from './store';
-import type { BoardElement, ImageEl, ShapeEl, StrokeEl, TextEl, Tool, Vec } from './types';
+import type { BoardElement, ResizableEl, ShapeEl, StrokeEl, TextEl, Tool, Vec } from './types';
 
 /** 插图缩放手柄的触发半径（屏幕像素） */
 export const HANDLE_HIT_PX = 12;
@@ -54,9 +54,9 @@ export class Interaction {
   currentShape: ShapeEl | null = null;
   lasso: Vec[] | null = null;
   marquee: { a: Vec; b: Vec } | null = null;
-  moving: { ids: Set<string>; start: Vec; dx: number; dy: number } | null = null;
+  moving: { ids: Set<string>; start: Vec; dx: number; dy: number; onTap?: () => void; lesson?: boolean } | null = null;
   /** 正在等比缩放的插图：orig 为按下时的元素，el 为当前预览 */
-  resizing: { orig: ImageEl; corner: Corner; el: ImageEl } | null = null;
+  resizing: { orig: ResizableEl; corner: Corner; el: ResizableEl; offset?: Vec } | null = null;
   erasing: Set<string> | null = null;
   /** 橡皮光标（世界坐标），null 表示不显示 */
   eraserAt: Vec | null = null;
@@ -141,6 +141,7 @@ export class Interaction {
       }
     }
     this.drawPointerId = null;
+    this.canvas?.classList.remove('lesson-dragging');
     this.currentStroke = null;
     this.currentShape = null;
     this.lasso = null;
@@ -154,14 +155,14 @@ export class Interaction {
   }
 
   /** 当前唯一选中的插图（显示缩放手柄） */
-  selectedImage(): ImageEl | null {
+  selectedImage(): ResizableEl | null {
     if (this.store.selection.size !== 1) return null;
     const [id] = this.store.selection;
     const el = this.store.getElement(id);
-    return el && el.kind === 'image' ? el : null;
+    return el && (el.kind === 'image' || el.kind === 'creation') ? el : null;
   }
 
-  private handleAt(p: Vec): { el: ImageEl; corner: Corner } | null {
+  private handleAt(p: Vec): { el: ResizableEl; corner: Corner } | null {
     if (this.opts.tool !== 'select' && this.opts.tool !== 'lasso') return null;
     const el = this.selectedImage();
     if (!el) return null;
@@ -175,6 +176,34 @@ export class Interaction {
 
   private touchIsNav(): boolean {
     return this.opts.penOnly || this.penSeen || this.penDown;
+  }
+
+  // 课件手柄、播放按钮和抓手工具共用已有拖动流程。指针离开手柄或经过 iframe 时仍交给画布。
+  beginCreationDrag(e: PointerEvent, id: string, onTap?: () => void, corner?: Corner): boolean {
+    const el = this.store.getElement(id);
+    if (!this.canvas || this.opts.readOnly || e.button !== 0 || this.spaceDown ||
+        this.drawPointerId !== null || this.panPointer || this.navTouches.size ||
+        (e.pointerType === 'touch' && (!e.isPrimary || this.penDown)) ||
+        el?.kind !== 'creation') return false;
+    this.invalidateRect();
+    const sp = this.screenPt(e);
+    this.pointers.set(e.pointerId, { ...sp, type: e.pointerType });
+    this.canvas.setPointerCapture(e.pointerId);
+    this.drawPointerId = e.pointerId;
+    this.drawPointerType = e.pointerType;
+    // 首次移动可能直接进入另一份课件，按下时就暂停所有 iframe 的指针命中。
+    this.canvas.classList.add('lesson-dragging');
+    const start = this.worldPt(e);
+    if (corner) {
+      const point = cornerPoint(el, corner);
+      this.resizing = { orig: el, el, corner, offset: { x: point.x - start.x, y: point.y - start.y } };
+      this.cb.onCursor(corner === 'nw' || corner === 'se' ? 'nwse-resize' : 'nesw-resize');
+    } else {
+      this.moving = { ids: new Set([id]), start, dx: 0, dy: 0, onTap, lesson: true };
+      this.cb.onCursor('grabbing');
+    }
+    e.preventDefault();
+    return true;
   }
 
   // ======================= Pointer Events =======================
@@ -192,6 +221,12 @@ export class Interaction {
       }
       // 手指正在画的笔画让位于触控笔（典型的掌压场景）
       if (this.drawPointerId !== null && this.drawPointerType === 'touch') this.cancelActive();
+    }
+
+    // 空格和中键仍可从课件封面上平移整块白板。
+    if (this.opts.tool === 'hand' && e.button === 0 && !this.spaceDown) {
+      const hit = this.hitTop(this.worldPt(e));
+      if (hit?.kind === 'creation' && this.beginCreationDrag(e, hit.id)) return;
     }
 
     if (e.pointerType === 'touch') {
@@ -299,11 +334,13 @@ export class Interaction {
       return;
     }
     if (this.drawPointerId !== e.pointerId) return;
+    this.canvas?.classList.remove('lesson-dragging');
     try {
       if (this.canvas?.hasPointerCapture(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId);
     } catch {
       /* ignore */
     }
+    if (!cancelled && (this.moving?.lesson || this.resizing?.offset)) this.moveTool([e]);
     this.drawPointerId = null;
     this.endTool(e, cancelled);
   }
@@ -372,7 +409,7 @@ export class Interaction {
     const tol = 6 / this.store.board.viewport.zoom;
     const els = this.store.board.elements;
     for (let i = els.length - 1; i >= 0; i--) {
-      if (skipImages && els[i].kind === 'image') continue;
+      if (skipImages && (els[i].kind === 'image' || els[i].kind === 'creation')) continue;
       if (hitTestElement(els[i], p, tol)) return els[i];
     }
     return null;
@@ -478,8 +515,16 @@ export class Interaction {
       } else if (this.moving) {
         this.moving.dx = p.x - this.moving.start.x;
         this.moving.dy = p.y - this.moving.start.y;
+        if (this.moving.onTap) {
+          if (Math.hypot(this.moving.dx, this.moving.dy) * zoom < 5) {
+            this.moving.dx = this.moving.dy = 0;
+          } else this.moving.onTap = undefined;
+        }
       } else if (this.resizing) {
-        this.resizing.el = resizeImageFromCorner(this.resizing.orig, this.resizing.corner, p, 12 / zoom);
+        const { orig, corner, offset } = this.resizing;
+        const point = offset ? { x: p.x + offset.x, y: p.y + offset.y } : p;
+        const min = offset ? Math.min(orig.w, orig.h, 96 / zoom) : 12 / zoom;
+        this.resizing.el = resizeImageFromCorner(orig, corner, point, min);
       }
     }
     // 拖动/缩放的临时几何同步给题卡连线（live 内部按动画帧合并通知）
@@ -493,7 +538,7 @@ export class Interaction {
     const tol = 10 / this.store.board.viewport.zoom;
     for (const el of this.store.board.elements) {
       // 橡皮只擦笔迹；插图请用「选择」后删除，避免在图上擦字时误删整张图
-      if (el.kind === 'image') continue;
+      if (el.kind === 'image' || el.kind === 'creation') continue;
       if (!this.erasing.has(el.id) && hitTestElement(el, p, tol)) this.erasing.add(el.id);
     }
   }
@@ -538,6 +583,8 @@ export class Interaction {
       this.moving = null;
       // 先清临时位移再提交：提交触发的重绘里连线直接读到新位置，不会叠加两次位移
       live.setMoving(null);
+      this.updateCursor();
+      if (!cancelled) m.onTap?.();
       if (!cancelled && (m.dx !== 0 || m.dy !== 0)) {
         this.store.commitUpdate(this.store.getElements(m.ids).map((el) => translateElement(el, m.dx, m.dy)));
       }
@@ -545,6 +592,7 @@ export class Interaction {
       const r = this.resizing;
       this.resizing = null;
       live.setOverride(null, r.orig.id);
+      this.updateCursor();
       if (!cancelled && (r.el.w !== r.orig.w || r.el.x !== r.orig.x || r.el.y !== r.orig.y)) this.store.commitUpdate([r.el]);
     } else if (this.opts.tool === 'text' && !cancelled) {
       this.cb.onTextRequest(this.worldPt(e));
