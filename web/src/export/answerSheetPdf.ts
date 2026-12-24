@@ -8,8 +8,7 @@ import { displayNumbers } from '../exam/outline';
 import { normalizeFigureScale } from '../figures/model';
 import { fontsReady, imagesReady, offscreen } from './questionHtml';
 import { layoutPages, type LBlock } from './paperLayout';
-import { groupIntoSheets, normalizeLayout, pdfFormat, sealFields, sheetGeometry, type SheetGeometry } from './paperFormat';
-import { downloadBlob, safeName, stamp } from './download';
+import { groupIntoSheets, normalizeLayout, sealFields, sheetGeometry, type SheetGeometry } from './paperFormat';
 import type { BlockCache, PageRegion, PaperPages } from './paperPdf';
 
 const PX = 2;
@@ -345,17 +344,4 @@ export async function renderAnswerSheetPages(
   });
   page.width = page.height = 0;
   return { kind: 'student', pages, title, size: g.size, logicalPages: logical.length, regions, pageW: g.pageW, pageH: g.pageH };
-}
-
-export async function downloadAnswerSheetPdf(r: PaperPages) {
-  const { jsPDF } = await import('jspdf');
-  const pdf = new jsPDF({ ...pdfFormat(r.size), compress: true });
-  const w = pdf.internal.pageSize.getWidth();
-  const h = pdf.internal.pageSize.getHeight();
-  r.pages.forEach((img, i) => {
-    if (i > 0) pdf.addPage();
-    pdf.addImage(img, 'JPEG', 0, 0, w, h);
-  });
-  pdf.setProperties({ title: `${r.title} 答题卡`, creator: 'WeduBoard' });
-  downloadBlob(pdf.output('blob'), `${safeName(r.title, '试卷')}-答题卡-${stamp()}.pdf`);
 }

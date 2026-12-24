@@ -12,6 +12,7 @@ import type { Repo } from "../../../server/src/storage/repo.ts";
 import { identify } from "../../../server/src/auth.ts";
 import { startServer } from "../../../server/src/start.ts";
 import rootPkg from "../../../package.json";
+import { registerPaperExport } from "./paperExport.ts";
 import { buildPreloadScript } from "./preload.ts";
 
 const APP_VERSION = rootPkg.version;
@@ -241,7 +242,7 @@ async function performQuickGrab(): Promise<{ ok: boolean; source?: "clipboard" |
 	return { ok: true, source: hit.source };
 }
 
-async function pickLocalFolder(backup = false): Promise<{ ok: boolean; path?: string; canceled?: boolean; message?: string }> {
+async function pickLocalFolder(prompt = "选择要录入的题库文件夹"): Promise<{ ok: boolean; path?: string; canceled?: boolean; message?: string }> {
 	try {
 		const openDialog = (Utils as unknown as { openFileDialog?: (opts: Record<string, unknown>) => Promise<string[]> }).openFileDialog;
 		if (typeof openDialog === "function") {
@@ -262,7 +263,7 @@ async function pickLocalFolder(backup = false): Promise<{ ok: boolean; path?: st
 	if (process.platform === "darwin") {
 		try {
 			const proc = Bun.spawn(
-				["osascript", "-e", `POSIX path of (choose folder with prompt "${backup ? "选择备份保存位置" : "选择要录入的题库文件夹"}")`],
+				["osascript", "-e", `POSIX path of (choose folder with prompt "${prompt}")`],
 				{ stdout: "pipe", stderr: "pipe" },
 			);
 			const stdout = await new Response(proc.stdout).text();
@@ -518,9 +519,10 @@ async function runApplyUpdate(): Promise<{ ok: boolean; message?: string }> {
 }
 
 function registerDesktopRoutes(app: FastifyInstance, repo: Repo) {
+	registerPaperExport(app, () => pickLocalFolder("选择试卷保存文件夹"));
 	app.post("/api/data/backup/save", async (req) => {
 		identify(req);
-		const folder = await pickLocalFolder(true);
+		const folder = await pickLocalFolder("选择备份保存位置");
 		if (!folder.path) return folder;
 		const file = path.join(folder.path, `WeduBoard-${new Date().toISOString().replace(/:/g, "-")}.backup.json`);
 		const json = exportData(repo);

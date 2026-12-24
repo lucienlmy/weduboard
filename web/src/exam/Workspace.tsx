@@ -37,8 +37,10 @@ import { addBankQuestionsToPaper } from '../bank/bankOps';
 import { BankSmartDialog } from '../bank/BankSmartDialog';
 import type { BankOrigin, BankQuestion } from '../bank/types';
 import { SUBJECT_IDS, SUBJECTS, type SubjectId } from '../subjects/subjects';
-import { downloadPaperPdf, preparePaperFigures, renderPaperPages, withoutIssues, type BlockCache, type PaperKind } from '../export/paperPdf';
-import { downloadAnswerSheetPdf, renderAnswerSheetPages } from '../export/answerSheetPdf';
+import { createPaperPdf, preparePaperFigures, renderPaperPages, withoutIssues, type BlockCache } from '../export/paperPdf';
+import { safeName, stamp } from '../export/download';
+import { pickPaperDestination } from '../export/paperDestination';
+import { renderAnswerSheetPages } from '../export/answerSheetPdf';
 import { SegGroup } from '../ui/Segmented';
 
 type Notify = (m: string, k?: 'info' | 'error') => void;
@@ -1001,7 +1003,7 @@ export function Workspace({ onClose, notify, aiReady = { ok: true } }: Props) {
   // ---- 导出 ----
   const kindLabel = (k: PaperViewKind) => (k === 'teacher' ? '教师版' : k === 'sheet' ? '答题卡' : '学生版');
 
-  const exportOne = async (p: ExamPaper, k: PaperViewKind): Promise<boolean> => {
+  const renderExport = async (p: ExamPaper, k: PaperViewKind) => {
     const figs = await preparePaperFigures(p, k === 'teacher' ? 'teacher' : 'student');
     let target = p;
     if (k !== 'sheet' && figs.issues.length) {
@@ -1014,24 +1016,17 @@ export function Workspace({ onClose, notify, aiReady = { ok: true } }: Props) {
           { value: 'exclude', label: '排除这些题后导出' },
         ],
       });
-      if (!v) return false;
+      if (!v) return null;
       if (v === 'exclude') target = withoutIssues(p, figs.issues);
       if (!target.items.length) {
         notify('排除缺图的题后试卷没有题目了', 'error');
-        return false;
+        return null;
       }
     }
     setExporting(`正在排版${kindLabel(k)}…`);
-    if (k === 'sheet') {
-      const r = await renderAnswerSheetPages(target, (m) => setExporting(m), figs.urls, { cache: caches.current.sheet });
-      await downloadAnswerSheetPdf(r);
-      notify(`已导出答题卡 PDF（${r.size.label}，${r.pages.length} 张${r.size.columns > 1 ? `、${r.logicalPages} 栏页` : ''}）`);
-      return true;
-    }
-    const r = await renderPaperPages(target, k as PaperKind, (m) => setExporting(m), figs.urls, { print: true });
-    await downloadPaperPdf(r);
-    notify(`已导出${kindLabel(k)} PDF（${r.size.label}，${r.pages.length} 张${r.size.columns > 1 ? `、${r.logicalPages} 栏页` : ''}）`);
-    return true;
+    return k === 'sheet'
+      ? renderAnswerSheetPages(target, setExporting, figs.urls, { cache: caches.current.sheet })
+      : renderPaperPages(target, k, setExporting, figs.urls, { print: true });
   };
   type ExportBundle = PaperViewKind | 'student+sheet' | 'all';
   const runExport = async (which: ExportBundle) => {
@@ -1064,7 +1059,20 @@ export function Workspace({ onClose, notify, aiReady = { ok: true } }: Props) {
       return;
     }
     try {
-      for (const k of list) if (!(await exportOne(paper, k))) break;
+      setExporting('请选择保存目录…');
+      const time = stamp();
+      const names = list.map((k) => `${safeName(paper.title, '试卷')}-${kindLabel(k)}-${time}.pdf`);
+      const destination = await pickPaperDestination(names);
+      if (!destination) return;
+      for (const [index, k] of list.entries()) {
+        const r = await renderExport(paper, k);
+        if (!r) break;
+        setExporting(`正在保存${kindLabel(k)}…`);
+        const pdf = await createPaperPdf(r, k === 'sheet' ? `${r.title} 答题卡` : r.title);
+        await destination.save(index, pdf);
+        const detail = `${kindLabel(k)} PDF（${r.size.label}，${r.pages.length} 张${r.size.columns > 1 ? `、${r.logicalPages} 栏页` : ''}）`;
+        notify(destination.folder ? `${detail}已保存到 ${destination.folder}` : `已发起${detail}下载，请在浏览器下载记录中查看`);
+      }
     } catch (e) {
       notify(`导出失败：${e instanceof Error ? e.message : String(e)}`, 'error');
     } finally {

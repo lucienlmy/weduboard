@@ -24,6 +24,7 @@
     "check:questions": "tsx scripts/check-questions.mts",
     "check:figures": "tsx scripts/check-figures.mts",
     "check:collapse-paper": "tsx scripts/check-collapse-paper.mts",
+    "check:paper-export": "tsx scripts/check-paper-export.mts",
     "check:ux": "tsx scripts/check-ux.mts",
     "check:filenames": "tsx scripts/check-filenames.mts",
     "check:sqlite": "tsx scripts/check-sqlite.mts",

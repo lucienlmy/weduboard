@@ -11,7 +11,6 @@ import { exportFigureIds, figureIssues, type FigureIssue } from '../figures/mode
 import { loadFigureUrls } from '../figures/figureAssets';
 import { layoutPages, type LBlock } from './paperLayout';
 import { footerText, groupIntoSheets, normalizeLayout, pdfFormat, sealFields, sheetGeometry, type PaperSize, type SheetGeometry } from './paperFormat';
-import { downloadBlob, safeName, stamp } from './download';
 
 export type PaperKind = 'student' | 'teacher';
 
@@ -373,7 +372,7 @@ export async function renderPaperPages(
   return { kind, pages, title, size: g.size, logicalPages: logical.length, regions, pageW: g.pageW, pageH: g.pageH };
 }
 
-export async function downloadPaperPdf(r: PaperPages) {
+export async function createPaperPdf(r: PaperPages, title = r.title) {
   const { jsPDF } = await import('jspdf');
   const pdf = new jsPDF({ ...pdfFormat(r.size), compress: true });
   const w = pdf.internal.pageSize.getWidth();
@@ -382,6 +381,6 @@ export async function downloadPaperPdf(r: PaperPages) {
     if (i > 0) pdf.addPage();
     pdf.addImage(img, 'JPEG', 0, 0, w, h);
   });
-  pdf.setProperties({ title: r.title, creator: 'WeduBoard' });
-  downloadBlob(pdf.output('blob'), `${safeName(r.title, '试卷')}-${r.kind === 'teacher' ? '教师版' : '学生版'}-${stamp()}.pdf`);
+  pdf.setProperties({ title, creator: 'WeduBoard' });
+  return pdf.output('blob');
 }
